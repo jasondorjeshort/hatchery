@@ -12,7 +12,8 @@ shape: `split.md` beside this file replaces steps 2 and 4 and the first rule bel
 
 ## Steps
 
-1. Gather: `git status -sb`, `git log --oneline -8`,
+1. When the usage gate denied a launch, read `hold.md` beside this file first: what follows the
+   handoff depends on the meter, and one row says to report before anything else. Gather: `git status -sb`, `git log --oneline -8`,
    `git log -1 --format='%h %cs' -- docs/HANDOFF.md docs/handoff/` (the last handoff change; its
    distance from `HEAD` and from today is the staleness), the open findings
    (`node .claude/hooks/queue-list.js findings --status open --json`), and what this session knows that is not yet in a file.
@@ -65,7 +66,7 @@ shape: `split.md` beside this file replaces steps 2 and 4 and the first rule bel
    ride with and is its own commit: below HOLD brief the runner; at HOLD or STOP the main session
    commits itself, by the `commit` skill's wrap-up commit of `docs/HANDOFF.md` plus any WIP files, with a message starting `WIP:` if
    work is unfinished, ending with the Co-Authored-By line for the model doing the work. After a session-meter HOLD the session waits for the reset and
-   resumes (`usage-gating.md`).
+   resumes (`hold.md`).
 6. Report in one paragraph what moved to ideas or findings.
 
 ## Rules

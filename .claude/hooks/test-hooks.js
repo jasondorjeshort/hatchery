@@ -35,7 +35,8 @@
 // its policy file through HOOK_POLICY_FILE: the Hatchery fixture, an example, none, or a scratch
 // file. No file of the repository is read except to check that policy.json loads, in F1 the
 // files .claude/hooks/fitness.json names, in O1 the tracked paths against ownership.json, in A1
-// the files under .claude/agreement/ and in A3 those under .claude/rules/ (all skipped where a hatchery remote exists, ADR 0016), in
+// the files under .claude/agreement/, in A2 usage-gating.md and hold.md, and in A3 those under
+// .claude/rules/ (all skipped where a hatchery remote exists, ADR 0016), in
 // CB1 the authors and committers of main against policy.json (skipped likewise, ADR 0019),
 // policy.js and imports.js, copied into the O cases' scratch repositories, and in groups H, HS and SL
 // .claude/settings.json, whose every command is run from a subfolder, and .claude/statusline.js;
@@ -1605,7 +1606,7 @@ const gateInput = (extra) => JSON.stringify(Object.assign({ hook_event_name: 'Pr
 // The scratch HOME, and no CLAUDE_CONFIG_DIR from the session running the suite, so the account
 // label is read from the scratch home (none there unless a case writes one).
 const gateEnv = (extra) => envWith(Object.assign({ HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: undefined, CLAUDE_CODE_SESSION_ID: undefined }, extra));
-const HOLD_MSG = 'Usage gate: 5h 55%, 7d 10%. 5h at or above 50%: Do not start new subagents. Let in-flight agents finish, run the handoff skill, commit from the main session, then report. Lifting this early is the user\'s decision (docs/hatchery/decisions/0006-hook-policy-file.md).';
+const HOLD_MSG = 'Usage gate: 5h 55%, 7d 10%. 5h at or above 50%: Do not start new subagents. Let in-flight agents finish, run the handoff skill, commit from the main session, then report; what follows per meter: .claude/skills/handoff/hold.md. Lifting this early is the user\'s decision (docs/hatchery/decisions/0006-hook-policy-file.md).';
 const STOP_MSG = 'Usage gate: 5h 85%, 7d 10%. 5h at or above 80%: Stop all work, run the handoff skill, commit WIP from the main session, end the turn.';
 const HOLD_85 = HOLD_MSG.replace('5h 55%', '5h 85%');
 // A HOLD deny names each grant that does not apply, one clause each, before "Lifting". The U and UO
@@ -1711,7 +1712,7 @@ const UO = [
   ['UO01', 'override with no meters lifts HOLD on both', fresh(60, 70), ov(), POLICIES.hatchery, {}, null, 'lifted on 5h and 7d'],
   ['UO02', 'override on 7d lifts a 7d HOLD', fresh(10, 70), ov(['7d']), POLICIES.hatchery, {}, null, 'lifted on 7d'],
   ['UO03', 'override on 7d keeps a 5h HOLD', fresh(60, 70), ov(['7d']), POLICIES.hatchery, {},
-    'Usage gate: 5h 60%, 7d 70%. 5h at or above 50%, 7d at or above 50%: Do not start new subagents. Let in-flight agents finish, run the handoff skill, commit from the main session, then report. The override in force lifts only 7d. Lifting this early'],
+    'Usage gate: 5h 60%, 7d 70%. 5h at or above 50%, 7d at or above 50%: Do not start new subagents. Let in-flight agents finish, run the handoff skill, commit from the main session, then report; what follows per meter: .claude/skills/handoff/hold.md. The override in force lifts only 7d. Lifting this early'],
   ['UO04', 'override on 5h keeps a 7d HOLD', fresh(10, 70), ov(['5h']), POLICIES.hatchery, {}, 'Usage gate: 5h 10%, 7d 70%. 7d at or above 50%'],
   ['UO05', 'an unknown meter name lifts nothing', fresh(10, 70), ov(['7d', 'weekly']), POLICIES.hatchery, {}, 'Usage gate: 5h 10%, 7d 70%. 7d at or above 50%'],
   ['UO06', 'meters not a list lifts nothing', fresh(10, 70), ov('7d'), POLICIES.hatchery, {}, 'Usage gate: 5h 10%, 7d 70%. 7d at or above 50%'],
@@ -1946,8 +1947,8 @@ fs.rmSync(ovFile, { force: true });
 // [id, label, tool, tool_input, extra payload, five-hour %, override, expected deny reason or null]
 {
   const SEND = ' No resuming or messaging agents (SendMessage).';
-  const sendHold = HOLD_MSG.replace('Do not start new subagents. Let in-flight agents finish, run the handoff skill, commit from the main session, then report.',
-    `Do not start new subagents. Let in-flight agents finish, run the handoff skill, commit from the main session, then report.${SEND}`);
+  const sendHold = HOLD_MSG.replace('Do not start new subagents. Let in-flight agents finish, run the handoff skill, commit from the main session, then report; what follows per meter: .claude/skills/handoff/hold.md.',
+    `Do not start new subagents. Let in-flight agents finish, run the handoff skill, commit from the main session, then report; what follows per meter: .claude/skills/handoff/hold.md.${SEND}`);
   const sendStop = STOP_MSG.replace('end the turn.', `end the turn.${SEND}`);
   const lift = { until: nowSec + 3600, reason: 'test: override lifts a send' };
   const SM = [
@@ -2180,7 +2181,7 @@ fs.writeFileSync(path.join(ufTree, '.claude', 'settings.json'), JSON.stringify({
   const SEND_IN = { tool_name: 'SendMessage', tool_input: { to: 'w7', message: 'Fix round 1: read the review file and write the response file.' } };
   const POOL_TEXT = ' No other account has room (no pool readings) (this session\'s account not excluded); an override grant is still the lift (ADR 0006).';
   const HOLD_F = HOLD_MSG + POOL_TEXT; // today's HOLD deny at 5h 55, 7d 10 under finish-75.json
-  const HOLD_ADVICE = 'Do not start new subagents. Let in-flight agents finish, run the handoff skill, commit from the main session, then report.';
+  const HOLD_ADVICE = 'Do not start new subagents. Let in-flight agents finish, run the handoff skill, commit from the main session, then report; what follows per meter: .claude/skills/handoff/hold.md.';
   const SEND = ' No resuming or messaging agents (SendMessage).';
   // One gate run. o: { five, seven, state, payload, policy }.
   function ufRun(o) {
@@ -2991,6 +2992,22 @@ function fitnessDeps(root) {
       walk(path.join(ROOT, '.claude', 'agreement'));
       const n = files.reduce((t, f) => t + (fs.readFileSync(f, 'utf8').match(/\n/g) || []).length, 0);
       if (n <= 150) contract('A1', 'PASS', 'agreement'); else contract('A1', 'FAIL', `agreement: ${n} lines, cap 150; lift: ADR amendment (architect)`);
+    }
+  }
+  // A2 (ADR 0030 item 11): the per-meter HOLD and STOP rows live in hold.md; the loaded gating rule
+  // and the default deny both point there, so the wait of ADR 0022 does not hang on one pointer.
+  if (selected('A2')) {
+    if (hasHatcheryRemote) contract('A2', 'SKIP', 'hold: a hatchery remote exists; the check is Hatchery\'s');
+    else {
+      const HOLD_FILE = '.claude/skills/handoff/hold.md';
+      let gating = '';
+      try { gating = fs.readFileSync(path.join(ROOT, '.claude', 'agreement', 'usage-gating.md'), 'utf8'); } catch (_) { /* reported below */ }
+      const missing = [];
+      if (!gating.includes(HOLD_FILE)) missing.push(`.claude/agreement/usage-gating.md does not name ${HOLD_FILE}`);
+      if (!fs.existsSync(path.join(ROOT, ...HOLD_FILE.split('/')))) missing.push(`${HOLD_FILE} does not exist`);
+      if (!require('./policy').DEFAULTS.usage.holdAdvice.includes(HOLD_FILE)) missing.push(`the default usage.holdAdvice does not name ${HOLD_FILE}`);
+      if (missing.length === 0) contract('A2', 'PASS', 'hold');
+      else contract('A2', 'FAIL', `hold: ${missing.join('; ')}; lift: ADR 0030 item 11`);
     }
   }
   // A3 (ADR 0030 item 10): a file in .claude/rules/ without paths: loads in every session, so every

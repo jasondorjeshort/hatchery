@@ -83,7 +83,7 @@ const DEFAULTS = {
     // gate is about to deny at HOLD, its stdout read as the `cswap list --json` contract, to name
     // another account with room. timeoutSeconds defaults to 15 when the object omits it.
     pool: null,
-    holdAdvice: 'Do not start new subagents. Let in-flight agents finish, run the handoff skill, commit from the main session, then report.',
+    holdAdvice: 'Do not start new subagents. Let in-flight agents finish, run the handoff skill, commit from the main session, then report; what follows per meter: .claude/skills/handoff/hold.md.',
     denyAdvice: 'Stop all work, run the handoff skill, commit WIP from the main session, end the turn.',
   },
   edit: {
