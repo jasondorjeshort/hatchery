@@ -10,8 +10,8 @@ sibling [0030-handoff-map.md](0030-handoff-map.md). Supersedes in part seven ADR
 
 ## Context
 
-Measured 2026-12-04 with `claude -p "/context"` (the finding of that date in the coordination
-workspace sibling): an `@path` line loads its target in full at launch at every hop, a backticked
+Measured 2026-12-04 with `claude -p "/context"` (the finding of that date,
+`../../findings/2026-12-04-claude-code-startup-context.md`): an `@path` line loads its target in full at launch at every hop, a backticked
 path loads nothing, and a file under `.claude/rules/` without `paths:` loads every session. The
 split handoff of ADRs 0014 and 0015 imports every stream, so one adopter with 30 streams starts
 58k tokens heavier (141,408 bytes; about 2.4 bytes per token), three others 3 to 4k, and every

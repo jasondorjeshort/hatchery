@@ -31,8 +31,8 @@ the migration, so the critic pass is required.
 
 ## What was measured
 
-Source: the finding of 2026-12-04 in the coordination workspace sibling
-(`docs/findings/2026-12-04-claude-code-startup-context.md` there, `claude -p "/context"`), and
+Source: the finding of 2026-12-04 (`../../findings/2026-12-04-claude-code-startup-context.md`,
+`claude -p "/context"`), and
 byte counts taken the same day in the sibling checkouts beside this one.
 
 - An `@path` line loads its target in full at launch, at every hop; a backticked path loads

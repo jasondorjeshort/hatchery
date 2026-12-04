@@ -83,7 +83,8 @@ passes the guideline. To move to the generated block, in one commit:
 
 1. Add a `Summary: <state>; <clause>` line under `Updated:` in each stream.
 2. In the map, delete every `@handoff/<name>` line and the `Updated:` line, replace the shape and
-   Waiting lines by those of the Layout above, and append the marker line. A fixed file the
+   Waiting lines by those of the Layout above (copy the Layout's shape line and Waiting line, add
+   the marker line, and do not copy the example stream line: the script writes the stream lines). A fixed file the
    project wants loaded keeps its `@` line above the marker.
 3. Run `node .claude/hooks/handoff-map.js`.
 4. Correct the handoff row of the project's own `docs/README.md`: the map lists the streams by

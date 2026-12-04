@@ -5,8 +5,8 @@ Reviewer: the critic (Opus, by the brief: a process proposal), read-only. Read i
 of the coordination workspace, the proposal and its build plan, `docs/design/README.md`, ADRs 0013,
 0014 (layout), 0015, 0022, 0023, the `handoff` skill (`SKILL.md`, `split.md`), the `commit` skill,
 `post-edit.js`, `policy.js` (`capCheck`, `claudeCheck`, the usage defaults), `usage-gate.js` (the
-deny), `git/pre-push`, `ownership.json`, the finding of 2026-12-04 in the coordination workspace
-sibling, and the handoffs of the sibling checkouts. Not re-argued, as briefed: whether `@` imports
+deny), `git/pre-push`, `ownership.json`, the finding of 2026-12-04
+(`../../findings/2026-12-04-claude-code-startup-context.md`), and the handoffs of the sibling checkouts. Not re-argued, as briefed: whether `@` imports
 load at start; per-adopter content.
 
 Verdict in one line: the direction is right and Part 1's pointer map is the correct fix for a 58k
@@ -19,13 +19,13 @@ owner questions in active streams stop being visible at start. Each has a cheap 
 | # | Finding | Source | Status |
 |---|---|---|---|
 | 1 | This review session itself started with the three streams of the coordination workspace in context through its map's `@handoff/` lines: imports load in full at start. | own context | holds |
-| 2 | `regenesis/docs/handoff/live.md` is 43,397 bytes; the 30 streams total 141,408 bytes (`wc -c`). Tokens are the finding's. | `wc -c` | holds |
+| 2 | One adopter's largest stream file is 43,397 bytes; the 30 streams total 141,408 bytes (`wc -c`). Tokens are the finding's. | `wc -c` | holds |
 | 3 | `docs.md` (with `paths:`) is absent from the finding's measured Memory files while `README.md` (without) is listed: `paths:` works for a project rule in a main checkout on the version measured. Not tested: `README.md` itself with `paths:`, and a launch from a git worktree, where `paths:` is reported ignored (anthropics/claude-code #23569, v2.1.32, closed as a duplicate of #16299, not fixed). | finding; github.com/anthropics/claude-code/issues/23569 | holds for the main checkout; worktree unverified |
 | 4 | The deny is built from `holdAdvice`/`denyAdvice` (`usage-gate.js` 178, 207); the defaults name the handoff skill and not the per-meter rows (`policy.js` 75-76). | source | holds |
 | 5 | Not re-verified (ADR 0014 claim 7 stands). | - | accepted |
 | 6 | `post-edit.js` prints `claudeLines(root)` on edits of `CLAUDE.md` and the agreement files; a whole-tree check on a handoff edit is the same pattern. It runs only on the Write and Edit tools. | source | holds, with that limit |
 | 7 | `git merge-file` on a scratch map: changes to adjacent lines conflict (exit 1); changes separated by one unchanged line merge clean (exit 0). | experiment | holds |
-| 8 | `.claude/project/usage-gating.md` exists in `regenesis`, `regenesis-realm-proposal` and `dystopo`; `dystopo` also replaces `model-routing.md` and its `holdAdvice` is custom. | `ls` in the siblings | holds (three trees, not two) |
+| 8 | `.claude/project/usage-gating.md` exists in three adopters, not two; one of them also replaces `model-routing.md` and its `holdAdvice` is custom. | `ls` in the siblings | holds (three trees, not two) |
 | 9 | Not observed, as the proposal says. | - | unverified |
 | 10 | `test-hooks.js` has no match for `usage-gating`, `model-routing` or `rules/README`. | `grep` | holds |
 | - | Hatchery's agreement directory is 11,164 bytes today, not 12,126; A2's 10,500 still has room after Part C. | `wc -c` | figure differs, no effect |
@@ -52,7 +52,7 @@ check only guarantees the stale sentence is the same in both places. What 1C rea
 proximity (the summary sits three lines above Now, in the file the writer is editing) plus forced
 propagation. The propagation is the costly half: the proposal says the map "changes only when a
 stream opens, closes or changes state", but item 2 defines `<clause>` as "what is in flight", which
-changes on most work commits (52 commits touched `regenesis` streams since 2026-11-20, 4 the map).
+changes on most work commits (52 commits touched one adopter's streams since 2026-11-20, 4 the map).
 Writers will either edit two files every time (and conflict on the map: claim 7) or keep clauses
 vague to avoid it, and the summary loses the value it was added for.
 
@@ -78,9 +78,9 @@ waits for the trim" with "There is no lift in the base".
 
 1. Blocking. Item 4 and Migration: hard byte caps with no lift stop the push lane on update day.
    Evidence: pusher check 7 runs over every tracked file, not the outgoing diff, so one over-cap file
-   refuses every Claude session's push on that branch. Known failures on 2026-12-04: `regenesis`
-   `live.md` 43,397, `tournament-attacks.md` 12,140 (written by another person), `waiting.md` 7,522,
-   `contracts.md` 7,406; `dystopo`'s single-file `docs/HANDOFF.md` 7,636. Trimming 37 KB of deployed
+   refuses every Claude session's push on that branch. Known failures on 2026-12-04: one
+   adopter's stream files at 43,397, 12,140 (an adopter's stream written by another person) and 7,522,
+   `contracts.md` 7,406; an adopter's single-file `docs/HANDOFF.md` 7,636. Trimming 37 KB of deployed
    state is judgement work in shared files, not the mechanical step the Migration section promises.
    The proposal also departs from ADR 0023's own reasoning (a file that does not load at start costs
    only the reader who chose it) without answering it, and gives the no-longer-loaded streams a
@@ -117,7 +117,7 @@ waits for the trim" with "There is no lift in the base".
    loaded. Resolve: the map's shape line says "read a stream's file before working on it, and again
    after a compaction"; the cost is about 25 bytes.
 6. Minor. Item 5: the 6,000-byte budget silently caps the stream count. A 30-stream map at the
-   summary cap is about 4,660 bytes of stream lines (computed from `regenesis`'s file names) plus the
+   summary cap is about 4,660 bytes of stream lines (computed from one adopter's file names) plus the
    header, so about 35 streams fit. Resolve: state it in the ADR as intended, or not.
 7. Minor. Item 6: tolerating `@` listing is worth keeping (a small fixed file such as deployed state
    is a legitimate always-loaded need, and ADR 0013 asks for it), but "it migrates when it grows"
