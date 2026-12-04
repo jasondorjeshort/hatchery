@@ -186,9 +186,9 @@ CB1 checks that every author and committer on `main` is in `privacy.identities` 
 `privacy.allow` entry, and SKIPs where a `hatchery` remote exists; its FAIL line gives the count and
 the first bad sha on a separate `first:` line.
 
-Four cases read this repository instead of a scratch tree: F1 (`.claude/hooks/fitness.json` and the
+Five cases read this repository instead of a scratch tree: F1 (`.claude/hooks/fitness.json` and the
 files it names), O1 (the tracked paths against `ownership.json`), A1 (the line count of
-`.claude/agreement/`) and CB1 (the history of `main`); groups H, HS and SL read its
+`.claude/agreement/`), A3 (the `paths:` frontmatter of every `.claude/rules/*.md`) and CB1 (the history of `main`); groups H, HS and SL read its
 `.claude/settings.json` (an absent one skips them). Every other case runs in a scratch tree: the
 Hatchery policy is a fixture inside the harness, written there, and the docs it checks (a 41-line
 handoff included) are synthetic. The harness needs

@@ -131,7 +131,7 @@ ideas, findings and reference. Everything below runs in the new project's clone.
    different licence: the next ADR supersedes `docs/hatchery/decisions/0001-licensing.md` by
    citation and replaces `LICENSE`.
 10. `.claude/settings.json`: keep as is. `.claude/rules/`: keep `docs.md`; add language rules
-    later per `.claude/rules/README.md`.
+    later per `docs/hatchery/reference/claude-rules.md`.
 11. Verify: `git status --short` shows only the intended edits; `node .claude/hooks/policy.js
     --claude-check` prints no `FAIL` (the 40 and 190 caps, every section imported once);
     stage the handoff first, since the commit step takes it anyway (`git add docs/HANDOFF.md` and,

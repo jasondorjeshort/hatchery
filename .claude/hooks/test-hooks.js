@@ -34,8 +34,8 @@
 // CLAUDE_CONFIG_DIR unless the case sets it to a scratch dir. Every case names
 // its policy file through HOOK_POLICY_FILE: the Hatchery fixture, an example, none, or a scratch
 // file. No file of the repository is read except to check that policy.json loads, in F1 the
-// files .claude/hooks/fitness.json names, in O1 the tracked paths against ownership.json and in A1
-// the files under .claude/agreement/ (both skipped where a hatchery remote exists, ADR 0016), in
+// files .claude/hooks/fitness.json names, in O1 the tracked paths against ownership.json, in A1
+// the files under .claude/agreement/ and in A3 those under .claude/rules/ (all skipped where a hatchery remote exists, ADR 0016), in
 // CB1 the authors and committers of main against policy.json (skipped likewise, ADR 0019),
 // policy.js and imports.js, copied into the O cases' scratch repositories, and in groups H, HS and SL
 // .claude/settings.json, whose every command is run from a subfolder, and .claude/statusline.js;
@@ -2991,6 +2991,22 @@ function fitnessDeps(root) {
       walk(path.join(ROOT, '.claude', 'agreement'));
       const n = files.reduce((t, f) => t + (fs.readFileSync(f, 'utf8').match(/\n/g) || []).length, 0);
       if (n <= 150) contract('A1', 'PASS', 'agreement'); else contract('A1', 'FAIL', `agreement: ${n} lines, cap 150; lift: ADR amendment (architect)`);
+    }
+  }
+  // A3 (ADR 0030 item 10): a file in .claude/rules/ without paths: loads in every session, so every
+  // .claude/rules/*.md opens with frontmatter holding a paths: key.
+  if (selected('A3')) {
+    if (hasHatcheryRemote) contract('A3', 'SKIP', 'rules: a hatchery remote exists; the check is Hatchery\'s');
+    else {
+      const dir = path.join(ROOT, '.claude', 'rules');
+      let names = [];
+      try { names = fs.readdirSync(dir).filter((n) => n.endsWith('.md')).sort(); } catch (_) { /* no rules directory: nothing loads */ }
+      const bad = names.filter((n) => {
+        const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(fs.readFileSync(path.join(dir, n), 'utf8'));
+        return !m || !/^paths:/m.test(m[1]);
+      });
+      if (bad.length === 0) contract('A3', 'PASS', 'rules');
+      else contract('A3', 'FAIL', `rules: ${bad.map((n) => '.claude/rules/' + n).join(', ')} has no paths: frontmatter and loads in every session; lift: add paths:, or move it to docs/hatchery/reference/`);
     }
   }
 

@@ -24,7 +24,7 @@ Everything below runs in a private clone of the project, on its default branch, 
 3. Verbatim files (base wins): the base-owned set of `.claude/hooks/ownership.json` without
    `LICENSE` and `LICENSES` (step 8 decides those): `git checkout hatchery/main -- .claude/agents
    .claude/skills .claude/hooks .claude/agreement .claude/statusline.js .claude/package.json
-   .claude/rules/README.md .claude/rules/docs.md docs/hatchery` (`.claude/package.json` keeps the scripts
+   .claude/rules/docs.md docs/hatchery` (`.claude/package.json` keeps the scripts
    CommonJS when the project's root `package.json` says `"type": "module"`; without it every hook
    crashes). Then `.claude/hooks/policy.json` becomes the project's: who commits and pushes,
    deletable branches, usage thresholds, `usage.pool` (`null` unless this machine has the
