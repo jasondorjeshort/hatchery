@@ -27,7 +27,7 @@ the brief supplies what only this task knows.
 ## Per-agent notes (one line each; the rest is in the agent file)
 
 - architect: say whether the output is a design doc, an ADR, a proposal, or a review; give the
-  line cap.
+  line guideline.
 - critic: use `brief-critic.md` from the `proposal` skill.
 - coder: name the design section and the debug-interface section; say "use the Write tool for
   files with apostrophes"; fill Interface and Dependencies; a surface or cross-module interface

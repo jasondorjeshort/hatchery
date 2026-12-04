@@ -9,7 +9,7 @@ re-expand after `/compact` is unverified; a session that has compacted re-reads 
 
 ## Layout
 
-- `docs/HANDOFF.md` is the map, aim under 15 lines, cap 40: the title; `Coordinator state.
+- `docs/HANDOFF.md` is the map, aim under 15 lines, guideline 40: the title; `Coordinator state.
   Subagents follow their brief, not this file.`; `Updated: YYYY-MM-DD by <who>`; one line naming
   this shape and this file; `Waiting on user: the Question: blocks in docs/ideas/ and each
   stream's Waiting line.`; `Open findings: node .claude/hooks/queue-list.js findings --status open`; then
@@ -18,9 +18,9 @@ re-expand after `/compact` is unverified; a session that has compacted re-reads 
   loads `docs/docs/handoff/` and nothing says so.
 - `docs/handoff/<stream>.md`, one per workstream, named for its source (a plan, an ADR rollout, an
   idea's Plan block): `# <Stream>`, `Updated: YYYY-MM-DD by <who>`, `## Now`, `## Next`, and an
-  optional `Waiting: <question>` line for an owner question not yet filed as an idea. Cap 40 per
-  file, aim under 15; the map plus every stream at most 120 together, the pusher refuses above
-  either. Closing a stream is the usual fix.
+  optional `Waiting: <question>` line for an owner question not yet filed as an idea. Guideline 40 per
+  file, aim under 15; the map plus every stream at most 120 together, the hook and the pusher warn
+  above either and nothing refuses. Closing a stream is the usual fix.
 - No `README.md` in `docs/handoff/`: the map is the index, and the post-edit hook warns about a
   stream the map does not import. No fixed files from the base: a project that needs one
   (deployed state, say) adds it by its own ADR, imports it like a stream, and owns its conflicts.

@@ -6,8 +6,8 @@ description: Rewrite docs/HANDOFF.md so the next session can resume without aski
 # Handoff
 
 `docs/HANDOFF.md` is imported into every session and every subagent by `CLAUDE.md`, so it is the
-one file that is guaranteed to be read. It is rewritten, not appended. Hard cap 40 lines; the
-pusher refuses a push above it. A project whose `docs/handoff/` directory exists is in the split
+one file that is guaranteed to be read. It is rewritten, not appended. Guideline 40 lines; the
+post-edit hook and the pusher warn above it, nothing refuses. A project whose `docs/handoff/` directory exists is in the split
 shape: `split.md` beside this file replaces steps 2 and 4 and the first rule below; the rest holds.
 
 ## Steps
@@ -55,7 +55,7 @@ shape: `split.md` beside this file replaces steps 2 and 4 and the first rule bel
    `Waits:`);
    evidence to a finding (`finding` skill); durable facts to `docs/reference/`. The handoff links,
    it never explains.
-4. Check `wc -l docs/HANDOFF.md` is 40 or less.
+4. Check `wc -l docs/HANDOFF.md` against the 40-line guideline; over it, trim.
 5. Unless at STOP: if a triage, a wave close or a release happened this session and no offer was
    made, make it now (`brainstorm` skill); and if an update from the base was committed this
    session and its own offer was not made, make that one too, whatever else was offered. At HOLD an

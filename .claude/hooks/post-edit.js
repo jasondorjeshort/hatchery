@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // PostToolUse hook for the Write and Edit tools. Non-blocking: it never exits non-zero
 // and never denies. It returns hookSpecificOutput.additionalContext when an edit to CLAUDE.md,
-// .claude/agreement/*.md or .claude/project/*.md leaves a --claude-check FAIL (claudeCheck in
-// policy.js: sections, the 40 and 190 caps, unresolved imports), or an edited docs/**/*.md file
-// breaks a size cap or passes the 300 threshold without its [length:] marker, lacks required
+// .claude/agreement/*.md or .claude/project/*.md leaves a --claude-check FAIL or WARN (claudeCheck
+// in policy.js: sections and unresolved imports fail; the 40 and 190 guidelines and the handoff
+// total warn), or an edited docs/**/*.md file is over a size guideline (a handoff file's 40, the
+// handoff's 120 together) or passes the 300 threshold without its [length:] marker, lacks required
 // frontmatter, is missing from its directory index (or, in a queue directory listed on demand,
 // would list as ? in queue-list.js, or, an idea, has an entry line out of place, ADR 0026), or
 // names a repository path that does not exist, or an edited
@@ -18,14 +19,14 @@
 const fs = require('fs');
 const path = require('path');
 const childProcess = require('child_process');
-const { load, matches, docCap, lineCount, overLimit, claudeCheck, DOCS_CAP, HANDOFF_CAP } = require('./policy');
+const { load, matches, docCap, lineCount, overLimit, claudeCheck, DOCS_CAP, HANDOFF_CAP, HANDOFF_TOTAL_CAP } = require('./policy');
 // The parser is loaded lazily and guarded, as policy.js loads it: a missing or broken imports.js
 // drops the import checks, never the hook's other messages, and never makes it exit non-zero.
 function resolve(root, file, opts) {
   try { return require('./imports').resolve(root, file, opts); } catch (_) { return []; }
 }
 function claudeLines(root) {
-  try { return claudeCheck(root, edit).lines; } catch (_) { return []; }
+  try { const c = claudeCheck(root, edit); return [...c.lines, ...c.warns]; } catch (_) { return []; }
 }
 // The queue listing (ADR 0017) is loaded the same way, and only when a queue README carries a
 // Listed on demand: line: a missing or broken queue-list.js costs that check one line, never the
@@ -63,15 +64,15 @@ if (process.env.POST_EDIT_FORMATTERS_JSON) {
   try { Object.assign(FORMATTERS, JSON.parse(process.env.POST_EDIT_FORMATTERS_JSON)); } catch (_) { /* ignore */ }
 }
 
-// The per-file limits (DOCS_CAP, the 300 threshold a [length: <reason>] marker passes; HANDOFF_CAP
-// 40) and which applies are docCap and overLimit in policy.js, the one rule this hook and pusher
-// check 7 share.
-const HANDOFF_TOTAL_CAP = 120; // docs/HANDOFF.md plus every docs/handoff/*.md
+// The per-file size guidelines (DOCS_CAP, the 300 threshold a [length: <reason>] marker passes;
+// HANDOFF_CAP 40) and which applies are docCap and overLimit in policy.js, the one rule this hook and
+// pusher check 7 share; HANDOFF_TOTAL_CAP, the 120 of docs/HANDOFF.md plus every docs/handoff/*.md,
+// is there too. Each is a guideline (ADR 0030): the hook says so, nothing refuses.
 // .claude/skills/<name>/SKILL.md over this many lines (the whole file, as wc -l) is warned, never
 // failed, and has no marker (ADR 0023, item 5); a path matching edit.capExempt is not warned. The
 // docs rule does not load for skills, so the message carries its own guidance.
 const SKILL_THRESHOLD = 500;
-// The CLAUDE.md caps (40, and 190 loaded) are CLAUDE_MD_CAP and CLAUDE_LOADED_CAP in policy.js.
+// The CLAUDE.md guidelines (40, and 190 loaded) are CLAUDE_MD_CAP and CLAUDE_LOADED_CAP in policy.js.
 const INDEX_EXEMPT = new Set(['README.md', 'HANDOFF.md']);
 
 // True when the file starts with ---, closes with --- within the first 20 lines,
@@ -101,10 +102,10 @@ function checkDocs(root, rel, abs) {
 
   const cap = docCap(edit, rel);
   if (cap === DOCS_CAP && overLimit(cap, n, text)) {
-    msgs.push(`post-edit: ${rel} is ${n} lines, over the ${cap}-line threshold without [length: <reason>] (ADR 0023, .claude/rules/docs.md). Ask what the doc is made of: cut an inventory or a settled deliberation, move rationale or a phase only some runs use one level deep; if it is one procedure read start to finish, or its length is the exact commands and checks a pass needs, put [length: <reason>] in its first 10 lines. Without it the pusher will refuse to push.`);
+    msgs.push(`post-edit: ${rel} is ${n} lines, over the ${cap}-line threshold without [length: <reason>] (ADR 0023, .claude/rules/docs.md). Ask what the doc is made of: cut an inventory or a settled deliberation, move rationale or a phase only some runs use one level deep; if it is one procedure read start to finish, or its length is the exact commands and checks a pass needs, put [length: <reason>] in its first 10 lines. Nothing refuses it; the pusher reports it.`);
   }
   if (cap === HANDOFF_CAP && n > cap) {
-    msgs.push(`post-edit: ${rel} is ${n} lines; cap is ${cap}. Move detail to docs/ideas/ or a finding.`);
+    msgs.push(`post-edit: ${rel} is ${n} lines; guideline ${cap}. Trim it, or split the stream (.claude/skills/handoff/size.md).`);
   }
   const isStream = parts.length === 3 && parts[1] === 'handoff';
   const isHandoff = rel === 'docs/HANDOFF.md' || isStream;
@@ -119,7 +120,7 @@ function checkDocs(root, rel, abs) {
     } catch (_) { /* no split directory */ }
     for (const f of others) total += lineCount(readOr(f, ''));
     if (total > HANDOFF_TOTAL_CAP) {
-      msgs.push(`post-edit: the handoff loads ${total} lines in total (docs/HANDOFF.md plus docs/handoff/*.md); cap is ${HANDOFF_TOTAL_CAP}. Close a stream or trim.`);
+      msgs.push(`post-edit: the handoff loads ${total} lines in total (docs/HANDOFF.md plus docs/handoff/*.md); guideline ${HANDOFF_TOTAL_CAP}. Close a stream or trim.`);
     }
   }
   if (parts.length === 3 && parts[1] === 'findings' && base !== 'README.md' &&

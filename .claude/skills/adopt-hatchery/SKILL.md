@@ -68,8 +68,8 @@ Everything below runs in a private clone of the project, on its default branch, 
    `docs/design/decisions/<NNNN>-adopt-hatchery.md`" as the provenance line (NNNN of step 10), no routing
    slot, each replaced section's `@.claude/agreement/<s>.md` line swapped for
    `@.claude/project/<s>.md`, and the project's actual phase and branch (`Branch: <name>`).
-   `node .claude/hooks/policy.js --claude-check` prints no `FAIL`: at most 40 lines; move the
-   overflow to `.claude/rules/`, `docs/reference/`, a replacement file under `.claude/project/` (with
+   `node .claude/hooks/policy.js --claude-check` prints no `FAIL`; on its `WARN` for the 40-line
+   guideline, move the overflow to `.claude/rules/`, `docs/reference/`, a replacement file under `.claude/project/` (with
    its row) or the owner's `edit.capExempt` lift for `CLAUDE.md`, never to `## Project rules`.
 7. Docs skeleton, only where the project lacks the file: `git checkout hatchery/main -- docs/HANDOFF.md
    docs/ideas/README.md docs/operator/README.md docs/findings/README.md docs/reference/README.md docs/design/proposals/README.md
@@ -93,12 +93,12 @@ Everything below runs in a private clone of the project, on its default branch, 
    departure row, and the ADR of step 10 supersedes 0001; no `## Licensing` section in `CLAUDE.md`.
    `LICENSE` present and different: keep it, copy nothing, the same exclude, replacement file and
    row, and supersede 0001 the same way.
-9. Caps. `git ls-files 'docs/*.md' | xargs wc -l | awk '$1>300 && $2!="total"'`: list every pre-existing file over
-   300 lines. Per file the user chooses split, exempt or mark (a doc that is one procedure read start to
+9. Size guidelines. `git ls-files 'docs/*.md' | xargs wc -l | awk '$1>300 && $2!="total"'`: list every pre-existing file over
+   300 lines; nothing waits on the answer, since no size stops a push (ADR 0030). Per file the user chooses split, exempt, mark or later (a doc that is one procedure read start to
    finish, or the exact commands and checks a pass needs, keeps a `[length: <reason>]` marker); an exemption is the path (or a glob) added
    to `edit.capExempt` in `.claude/hooks/policy.json`, which the post-edit hook and pusher check 7
-   both read, recorded in step 10's Decision (no departure row: `policy.json` is the project's). Never
-   edit check 7 for it.
+   both read, recorded in step 10's Decision (no departure row: `policy.json` is the project's); a file
+   left for later stays in the pusher's reports as a `WARN`. Never edit check 7 for it.
 10. The project's provenance ADR: `docs/design/decisions/NNNN-adopt-hatchery.md` from
     `template-adr.md` beside this skill, title `Adopted from` (NNNN: `adr` skill numbering). The
     line `Hatchery base: <BASE>` is required and living; the departure table gets its header row and
@@ -108,7 +108,7 @@ Everything below runs in a private clone of the project, on its default branch, 
 11. Verify: `git status --short` lists only the paths above; `grep -rn "^<<<<<<<\|^>>>>>>>" .` empty;
     `node .claude/hooks/policy.js --claude-check` prints no `FAIL`; stage the handoff first, since the commit step takes it anyway (`git add docs/HANDOFF.md` and,
     where it exists, `git add docs/handoff/`), so an untracked stream file is checked too; then the
-    three command lines of pusher check 7 (`.claude/agents/pusher.md`)
+    two command lines of pusher check 7 (`.claude/agents/pusher.md`)
     print no `FAIL` (both handoff shapes); `node .claude/hooks/usage-gate.js < /dev/null`
     exits 0; `node -e "JSON.parse(require('fs').readFileSync('.claude/settings.json','utf8'))"`.
 12. Commit from the main session (the runner and git-guard are not loaded until restart): stage the
@@ -120,12 +120,12 @@ Everything below runs in a private clone of the project, on its default branch, 
 ## Report
 
 Preconditions checked; `BASE`; files copied, merged (how), added; each contradiction and the user's
-decision; the license decision; files over the cap and their fate; the handoff answer and the shape it gave; the ADR number; what to do after
+decision; the license decision; files over the 300-line guideline and their fate; the handoff answer and the shape it gave; the ADR number; what to do after
 restart. Hand-merge steps a model cannot decide alone go to the user with both versions quoted.
 
 ## Rules
 
 - Never `git merge`, `rebase`, or `replace` to join histories; the project's log stays its own.
 - Do not edit agents, skills, or hooks during adoption; a wrong base file is fixed in Hatchery.
-  The cap exemption of step 9 edits the project-owned `policy.json`, so it is no departure.
+  The size exemption of step 9 edits the project-owned `policy.json`, so it is no departure.
 - Use the Write tool for files containing apostrophes or backticks.

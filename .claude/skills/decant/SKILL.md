@@ -133,10 +133,12 @@ ideas, findings and reference. Everything below runs in the new project's clone.
 10. `.claude/settings.json`: keep as is. `.claude/rules/`: keep `docs.md`; add language rules
     later per `docs/hatchery/reference/claude-rules.md`.
 11. Verify: `git status --short` shows only the intended edits; `node .claude/hooks/policy.js
-    --claude-check` prints no `FAIL` (the 40 and 190 caps, every section imported once);
+    --claude-check` prints no `FAIL` (every section imported once, every import resolving; a
+    `CLAUDE.md` in step 4's shape is under the 40 and 190 guidelines, so a `WARN` there is
+    advice: something added belongs in another file);
     stage the handoff first, since the commit step takes it anyway (`git add docs/HANDOFF.md` and,
     where it exists, `git add docs/handoff/`), so an untracked stream file is checked too; then the
-    three command lines of pusher check 7 (`.claude/agents/pusher.md`) print no `FAIL` (they
+    two command lines of pusher check 7 (`.claude/agents/pusher.md`) print no `FAIL` (they
     hold in both handoff shapes); `node .claude/hooks/policy.js` exits 0; `git config --get
     branch.<branch>.remote` prints nothing or `origin`, never `hatchery`; `git config
     core.hooksPath` prints `.claude/hooks/git`.

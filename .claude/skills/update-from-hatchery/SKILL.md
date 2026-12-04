@@ -118,9 +118,10 @@ Run every printed command in the Bash tool, never PowerShell: its pipe re-encode
    the report as printed; `listing failed` or a block printed `?` means a file was not read, and
    nothing is deleted on its account.
 9. Checks, each must pass or be reported verbatim: `node --version`;
-   `node .claude/hooks/usage-gate.js < /dev/null` exits 0; the lines of pusher check 7 print no
-   `FAIL`: `--cap-check` over the docs, the handoff total, and
-   `node .claude/hooks/policy.js --claude-check`; every `.claude/skills/*/SKILL.md` and
+   `node .claude/hooks/usage-gate.js < /dev/null` exits 0; the two lines of pusher check 7 print no
+   `FAIL`: `--cap-check` over the docs and
+   `node .claude/hooks/policy.js --claude-check` (their `WARN` lines are sizes: the report carries
+   them verbatim and nothing waits on them); every `.claude/skills/*/SKILL.md` and
    `.claude/agents/*.md` starts with frontmatter; `.claude/settings.json` parses and keeps the
    project's hook entries; the project's test and lint commands, if it defines them.
 10. Commit from the agent policy allows (the `runner` below HOLD, the main session at any level),
