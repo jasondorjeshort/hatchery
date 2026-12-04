@@ -208,7 +208,9 @@ set to it).
 `node .claude/hooks/policy.js --cap-check <listfile>` is pusher check 7's per-file size line (ADR
 0030: sizes are guidelines; one WARN per file over its guideline: `WARN <path>: N lines; guideline
 40. Trim it, or split the stream (.claude/skills/handoff/size.md).` for a handoff file, marker or
-not, and `WARN <path>: N lines, over 300 without [length: <reason>]. Cut, move or split it, or
+not (`docs/HANDOFF.md` counted up to its generated block's marker line when it has one), `WARN
+<path>: N bytes; guideline 6000. ...` for a `docs/handoff/*.md` over 6,000 bytes (`..., split point
+12000. ...` over 12,000; ADR 0030), and `WARN <path>: N lines, over 300 without [length: <reason>]. Cut, move or split it, or
 state the reason (.claude/rules/docs.md).` for any other doc over the threshold whose first 10
 lines lack the marker (ADR 0023: the literal `[length:`, a reason with a non-blank character, `]`;
 `[length: ]` is none); a `FAIL` only when it cannot run or read: `FAIL policy:` for a policy that
@@ -221,8 +223,16 @@ pusher's line through the guard.
 structure (a section neither imported nor replaced, imported twice, a replacement with no section,
 an unresolved import), then `WARN` lines for sizes (`CLAUDE.md` over 40 lines or loading over 190,
 silenced by `edit.capExempt` naming `CLAUDE.md`; `WARN handoff total: N lines; guideline 120. ...`
-for `docs/HANDOFF.md` plus `docs/handoff/*.md`); the last line `claude-check: <N> files, <M> FAIL`
+for `docs/HANDOFF.md` plus `docs/handoff/*.md`, not counted for a map with the marker line; `WARN
+docs/HANDOFF.md: loads N bytes ...` over 6,000 for the map and every file it imports; for a map
+with the marker line, the `WARN` lines of `handoff-map.js --check`, through its `check(root)`);
+the last line `claude-check: <N> files, <M> FAIL`
 counts `FAIL` lines only, and exit 1 only on a `FAIL`. Group CL.
+`node .claude/hooks/handoff-map.js [--check] [<root>]` writes, or with `--check` only reports, the
+generated block of a split-shape map (ADR 0030; contract, every line and exit code:
+`0030-handoff-map.md`, section 2): stdout the stream `WARN` lines, then the last line
+`handoff-map: ...`; exit 0 whatever is stale or over a guideline, 1 when `docs/HANDOFF.md` cannot be
+read or written (the reason on stderr), 2 on a usage error. Group HM runs it on scratch trees.
 
 ## 2. `post-edit.js` (PostToolUse, matcher `Write|Edit`, no `onFailure`)
 
@@ -246,9 +256,13 @@ Checks on `docs/**/*.md` (`<path>` from the root with forward slashes; line coun
 | Check | Message (one line each, joined with newlines) |
 |---|---|
 | over 300 lines without `[length: <reason>]` in the first 10 lines (ADR 0023), except under `docs/design/proposals/`, paths matching `edit.capExempt`, and the two handoff paths of the next row (`docCap` and `overLimit` in `policy.js`, shared with pusher check 7) | `post-edit: <path> is N lines, over the 300-line threshold without [length: <reason>] (ADR 0023, .claude/rules/docs.md). Ask what the doc is made of: cut an inventory or a settled deliberation, move rationale or a phase only some runs use one level deep; if it is one procedure read start to finish, or its length is the exact commands and checks a pass needs, put [length: <reason>] in its first 10 lines. Nothing refuses it; the pusher reports it.` |
-| `docs/HANDOFF.md` or `docs/handoff/*.md` over 40 lines, `edit.capExempt` notwithstanding | `post-edit: <path> is N lines; guideline 40. Trim it, or split the stream (.claude/skills/handoff/size.md).` |
-| when the edited file is either, `docs/HANDOFF.md` plus every `docs/handoff/*.md` on disk (`.md` only) over 120 lines in total | `post-edit: the handoff loads N lines in total (docs/HANDOFF.md plus docs/handoff/*.md); guideline 120. Close a stream or trim.` |
-| a `docs/handoff/*.md` with no line `@handoff/<name>` in `docs/HANDOFF.md` (this replaces the README row for that directory, which has no README) | `post-edit: <path> is not imported by docs/HANDOFF.md. Add the line @handoff/<name> or delete the file.` |
+| `docs/HANDOFF.md` or `docs/handoff/*.md` over 40 lines, `edit.capExempt` notwithstanding (the map counted up to and including its marker line when it has one, `handoffLines` in `policy.js`) | `post-edit: <path> is N lines; guideline 40. Trim it, or split the stream (.claude/skills/handoff/size.md).` |
+| an edited `docs/handoff/*.md` over 6,000 bytes (`wc -c`), up to 12,000 | `WARN <path>: N bytes; guideline 6000. Trim: done work out (git has it), evidence to a finding, standing facts to docs/reference/, later work to docs/ideas/ (.claude/skills/handoff/size.md).` |
+| the same over 12,000 bytes | `WARN <path>: N bytes; guideline 6000, split point 12000. Split it by workstream, or move its dated record to docs/reference/ and findings (.claude/skills/handoff/size.md).` |
+| an edited `docs/handoff/*.md` in a tree whose map has the marker line, with no valid `Summary:` (none in the first six lines, a state outside the four, no clause, an `@`) or one over 120 characters | the stream's `WARN` lines of `0030-handoff-map.md`, section 3, as `handoff-map.js` prints them |
+| when the edited file is either, and the map has no marker line, `docs/HANDOFF.md` plus every `docs/handoff/*.md` on disk (`.md` only) over 120 lines in total | `post-edit: the handoff loads N lines in total (docs/HANDOFF.md plus docs/handoff/*.md); guideline 120. Close a stream or trim.` |
+| when the edited file is either, `docs/HANDOFF.md` plus every file its `@` lines reach inside the root at 4,800 bytes or more (`handoffLoaded` in `policy.js`) | `WARN docs/HANDOFF.md: loads N bytes with the K files it imports; guideline 6000. Replace @handoff/ lines by the generated block (.claude/skills/handoff/split.md, Migrate).`, or with nothing imported `WARN docs/HANDOFF.md: loads N bytes; guideline 6000. Close finished streams, shorten Summary: clauses, or trim the single file (.claude/skills/handoff/size.md).` |
+| a `docs/handoff/*.md` with no line `@handoff/<name>` in `docs/HANDOFF.md`, where the map has no marker line (this replaces the README row for that directory, which has no README; the generated block lists every stream) | `post-edit: <path> is not imported by docs/HANDOFF.md. Add the line @handoff/<name> or delete the file.` |
 | a line starting `@<target>`, outside fenced blocks, in `CLAUDE.md`, `docs/HANDOFF.md` or `docs/handoff/*.md`, whose target does not exist when resolved from the file's directory | `post-edit: <path> imports @<target>, which resolves to <resolved> and does not exist (an import resolves from the importing file's directory).` |
 | `docs/findings/*.md` (not README) missing frontmatter `date:`, `status:` or `area:` | `post-edit: <path> lacks finding frontmatter (date, status, area). See the finding skill.` |
 | `docs/reference/*.md` (not README) missing `verified:` | `post-edit: <path> lacks verified: frontmatter. See .claude/rules/docs.md.` |
@@ -259,6 +273,16 @@ Checks on `docs/**/*.md` (`<path>` from the root with forward slashes; line coun
 | the same file when the marker is valid but `queue-list.js` does not load, or its `read` throws (the index check is skipped too) | `post-edit: queue-list.js did not load; <path> was not checked.` |
 | an edited `docs/<dir>/README.md` (three segments) with a line starting `Listed on demand:` that is not the marker for `<dir>` (wrong mode word, wrong shape); one message per README; deeper READMEs are not read | `post-edit: docs/<dir>/README.md carries a Listed on demand: line that is not "Listed on demand: node .claude/hooks/queue-list.js <dir>"; the directory counts as indexed.` |
 | a backtick-quoted token holding `/` whose first segment is a top-level directory of the root (not `.git`), that does not exist | `post-edit: <path> names paths that do not exist: <list>. Fix them, or mark the paragraph [no-check: <reason>] (.claude/rules/docs.md).` |
+
+After a Write or Edit of `docs/HANDOFF.md` or a `docs/handoff/*.md` in a tree whose map has the
+marker line, the hook first runs `generate(root)` of `handoff-map.js` (required, never spawned; a
+script that does not load drops the step and the `Summary:` row), then the checks above on the
+file as it now stands; when the block was rewritten the last handoff message is `post-edit:
+docs/HANDOFF.md stream lines regenerated from the streams (handoff-map.js); Read it again before
+editing it.` When the script cannot read or write the map, the line is `post-edit: handoff-map:
+cannot <read or write> docs/HANDOFF.md (<code>); its stream lines were not regenerated. Fix that,
+then run: node .claude/hooks/handoff-map.js`, and the hook still exits 0. A map without the marker
+line is never written; the marker line is found outside fenced blocks.
 
 Path anchors skip files matching `edit.anchorExempt` (by default the closed records under
 `docs/design/proposals/`, `docs/design/decisions/` and `docs/findings/`, which name paths as they
@@ -306,8 +330,10 @@ formatter, the `CLAUDE.md` guideline, the `[length:]` marker (present, blank, on
 `"` refusals, an `.exe` still spawned directly, and builtin names (none on `PATH`: not run;
 `echo.cmd` on `PATH`: the file, not the builtin); PA the path anchors, closed records, list-item scope and elided
 paths (PA09); PC cap exemptions (an exempt unmarked doc, an exempt `SKILL.md`) and formatters from a policy file, a malformed policy, and the task-branches example;
-PH the handoff paths (ADR 0014): the stream and total guidelines, the map import, and the `@` line
-resolution, each case in its own scratch root (`ph-<id>`) so P02 keeps its tree; Q the queue
+PH the handoff paths (ADR 0014, ADR 0030): the stream and total guidelines, the map import, and the `@` line
+resolution, and (PH18 to PH29) the generated map: regeneration, order, the suffix, the `Summary:`
+warnings, a map without the marker left alone, the stream bytes, the loaded bytes from 4,800, the
+map's 40 counted to its marker, and (PH30) a map the hook cannot write; each case in its own scratch root (`ph-<id>`) so P02 keeps its tree; Q the queue
 listing and the marker switch (ADR 0017): `queue-list.js` run from scratch roots (Q01 to Q09) and
 the three hook messages above (Q10 to Q13, Q13 on a scratch copy of the hooks whose
 `queue-list.js` throws). The hook reads the README with CR removed, so a CRLF marker line is valid;

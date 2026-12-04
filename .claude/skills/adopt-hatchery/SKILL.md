@@ -109,7 +109,8 @@ Everything below runs in a private clone of the project, on its default branch, 
     `node .claude/hooks/policy.js --claude-check` prints no `FAIL`; stage the handoff first, since the commit step takes it anyway (`git add docs/HANDOFF.md` and,
     where it exists, `git add docs/handoff/`), so an untracked stream file is checked too; then the
     two command lines of pusher check 7 (`.claude/agents/pusher.md`)
-    print no `FAIL` (both handoff shapes); `node .claude/hooks/usage-gate.js < /dev/null`
+    print no `FAIL` (both handoff shapes), and in the split shape `node .claude/hooks/handoff-map.js
+    --check` ends `0 stale`; `node .claude/hooks/usage-gate.js < /dev/null`
     exits 0; `node -e "JSON.parse(require('fs').readFileSync('.claude/settings.json','utf8'))"`.
 12. Commit from the main session (the runner and git-guard are not loaded until restart): stage the
     paths explicitly, subject `Adopt the Hatchery practice at <short BASE>`, body listing copied,

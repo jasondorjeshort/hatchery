@@ -5,7 +5,7 @@ Read the index of a directory before its files. Nothing here is loaded automatic
 
 | Path | What lives there | Loaded |
 |---|---|---|
-| `HANDOFF.md` | Now, Next, Waiting on user, Open findings; in the split shape, the map of `@handoff/<stream>.md` lines (`handoff` skill, `split.md`). Coordinator state, 40-line guideline. | every session and subagent, via `CLAUDE.md` |
+| `HANDOFF.md` | Now, Next, Waiting on user, Open findings; in the split shape, the map: one generated line per `handoff/<stream>.md`, which it points to and does not load (`handoff` skill, `split.md`). Coordinator state, 40-line guideline. | every session and subagent, via `CLAUDE.md`; a stream file on demand |
 | `ideas/` | One dated file per improvement nobody is working on, each anchored to code; triaged into `Plan:`, `Question:` or `Waits:`; deleted when built. | on demand; start at `ideas/README.md`, list with `node .claude/hooks/queue-list.js ideas` |
 | `operator/` | One dated file per step only the owner can take (accounts, keys, elevation); deleted when done. | on demand; start at `operator/README.md`, list with `node .claude/hooks/queue-list.js operator` |
 | `design/` | What we build and why: `00`-`06` design docs, `proposals/`, `decisions/` (this tree's own ADRs). | on demand; start at `design/README.md` |

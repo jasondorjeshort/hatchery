@@ -32,8 +32,10 @@ it changes no exit code, stops no push and blocks no edit, and the pusher quotes
   docs named in `.claude/hooks/policy.json` `edit.capExempt`, which the post-edit hook and the pusher
   both read; the patterns' `*` crosses `/`, so name files when a folder's subfolders must stay
   checked. Split by topic, never by date, and never by "part 2".
-- `docs/HANDOFF.md`, and each `docs/handoff/*.md` where that directory exists: at most 40 lines, at
-  most 120 together. Detail goes to an idea or a finding; the handoff links.
+- `docs/HANDOFF.md`, and each `docs/handoff/*.md` where that directory exists: at most 40 lines (the
+  generated map counts its hand-written lines), a stream at most 6,000 bytes, what the map loads at
+  most 6,000; 120 lines together where the map imports its streams. When to trim and when to split:
+  `.claude/skills/handoff/size.md`. Detail goes to an idea or a finding; the handoff links.
 - `CLAUDE.md`: at most 40 lines, loading at most 190 (`node .claude/hooks/policy.js --claude-check`);
   `edit.capExempt` naming `CLAUDE.md` silences both. A new paragraph of facts goes to
   `docs/reference/` with a pointer.
@@ -48,8 +50,9 @@ it changes no exit code, stops no push and blocks no edit, and the pusher quotes
   `Listed on demand: node .claude/hooks/queue-list.js <dir>`, the format and never a file name).
   The marker is the hook's switch: with it, the hook checks that an edited file lists without `?`
   instead of checking an index. Only `docs/ideas/`, `docs/operator/` and `docs/findings/` may carry it
-  (ADR 0017). Exception: `docs/handoff/` has no README; its index is the `@handoff/<file>.md` lines
-  of `docs/HANDOFF.md` (`handoff` skill, `split.md`).
+  (ADR 0017). Exception: `docs/handoff/` has no README; its index is the generated block of
+  `docs/HANDOFF.md`, or in a map without its marker line the `@handoff/<file>.md` lines (`handoff`
+  skill, `split.md`).
 - `docs/design/README.md` lists every ADR of the tree's own `decisions/`. `docs/hatchery/` has its own
   three READMEs (`README.md`, `decisions/README.md`, `reference/README.md`), base-owned; a project
   never edits them.
@@ -118,7 +121,8 @@ it changes no exit code, stops no push and blocks no edit, and the pusher quotes
   findings; in the split shape it is the map `split.md` describes. In both, the first line after
   the title says it is coordinator state, and it never contains procedure or rationale; it links.
 - An `@` import line in `CLAUDE.md`, `docs/HANDOFF.md` or `docs/handoff/*.md` resolves from the
-  importing file's directory, so the map writes `@handoff/<file>.md`; a target that does not exist
+  importing file's directory, so a map without the marker line writes `@handoff/<file>.md` (the
+  generated map lists streams by path and imports none); a target that does not exist
   loads nothing and says nothing. The post-edit hook and pusher check 7 resolve every such line.
 - Reference files state facts and working commands. Findings state evidence and status. Design docs
   state decisions. Do not mix: a provisional result in a design doc reads as truth later.

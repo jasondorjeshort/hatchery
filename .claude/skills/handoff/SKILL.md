@@ -8,7 +8,7 @@ description: Rewrite docs/HANDOFF.md so the next session can resume without aski
 `docs/HANDOFF.md` is imported into every session and every subagent by `CLAUDE.md`, so it is the
 one file that is guaranteed to be read. It is rewritten, not appended. Guideline 40 lines; the
 post-edit hook and the pusher warn above it, nothing refuses. A project whose `docs/handoff/` directory exists is in the split
-shape: `split.md` beside this file replaces steps 2 and 4 and the first rule below; the rest holds.
+shape: `split.md` beside this file replaces step 2 and the first rule below; the rest holds.
 
 ## Steps
 
@@ -55,7 +55,9 @@ shape: `split.md` beside this file replaces steps 2 and 4 and the first rule bel
    `Waits:`);
    evidence to a finding (`finding` skill); durable facts to `docs/reference/`. The handoff links,
    it never explains.
-4. Check `wc -l docs/HANDOFF.md` against the 40-line guideline; over it, trim.
+4. Check the file you wrote against `size.md` beside this file (`wc -c` and `wc -l`: a stream
+   6,000 bytes, what `docs/HANDOFF.md` loads 6,000, a handoff file 40 lines); over a guideline,
+   trim or split as it says. The hook and the pusher warn; nothing refuses.
 5. Unless at STOP: if a triage, a wave close or a release happened this session and no offer was
    made, make it now (`brainstorm` skill); and if an update from the base was committed this
    session and its own offer was not made, make that one too, whatever else was offered. At HOLD an
@@ -76,6 +78,6 @@ shape: `split.md` beside this file replaces steps 2 and 4 and the first rule bel
 - Never write procedure, rationale, or history here. Git log has the history; ADRs have the why.
 - If the file is missing (a decanted project may have deleted it), recreate it from the template
   rather than skipping the step.
-- The chain is checked, not assumed: `/context` lists `docs/HANDOFF.md` (and each stream file)
-  under Memory files; the post-edit hook and pusher check 7 resolve every `@` line from the
+- The chain is checked, not assumed: `/context` lists `docs/HANDOFF.md` under Memory files (in the
+  split shape the map only: its streams are read on demand); the post-edit hook and pusher check 7 resolve every `@` line from the
   importing file's directory. An `@` line that does not resolve loads nothing and says nothing.
