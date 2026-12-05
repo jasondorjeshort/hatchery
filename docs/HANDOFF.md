@@ -37,4 +37,3 @@ Updated: 2026-11-25 by main session
 
 - `docs/findings/2026-10-11-bash-heredoc-apostrophes.md`
 - `docs/findings/2026-11-23-nested-agent-hook-probe.md` (open: its facts await a reference entry)
-- `docs/findings/2026-12-05-thinking-note-against-memory-practice.md` (open: the owner picks the note's home)

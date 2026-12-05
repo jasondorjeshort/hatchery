@@ -1,7 +1,6 @@
 ---
 date: 2026-10-13
 kind: feature
-related: [2026-12-05-thinking-note-carries-brainstorm-context-across-sessions.md]
 ---
 
 # Add a SessionStart hook that reports resume context

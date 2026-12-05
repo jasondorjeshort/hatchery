@@ -1,163 +1,149 @@
 ---
 date: 2026-12-05
-status: open
+status: resolved
 area: workflow / brainstorm, cross-session memory
+promoted_to: docs/hatchery/reference/claude-code-headless.md
 ---
 
-# A thinking note matches established practice if a hook writes it, it stays small, and it never holds candidates
+# A fresh session that has read the handoff and the ideas offers as well as a long one; the thinking note adds nothing measurable
 
 ## Question
 
-The idea `docs/ideas/2026-12-05-thinking-note-carries-brainstorm-context-across-sessions.md`
-proposes a short rationale-only note, separate from the handoff, that `brainstorm` step 3 reads in a
-fresh session, so good offers no longer need long, expensive sessions. Its `## Open` asks where the
-note lives, what writes it, and how it stays distilled. What do Claude Code's own mechanisms,
-Anthropic's guidance, other agent tools and human practice say, and what should the idea add or
-change?
+An idea proposed a short rationale-only note, separate from the handoff, that `brainstorm` step 3
+reads in a fresh session, so good offers no longer need long, expensive sessions. Its premise: the
+best offers need a long session's context. What do Claude Code's own mechanisms, Anthropic's
+guidance, other agent tools and human practice say about such a note, and does a fresh session
+offer worse than a long one?
 
 ## What was tried
 
-- Read in the tree: the idea and its two `related:` ideas, `brainstorm` (step 3, Bounds), `handoff`
-  (Rules), ADR 0026 and its contract, ADR 0030, the 2026-12-04 startup-context finding, proposal
-  0002 section 4 (agent memory rejected).
-- Fetched 2026-12-05: the Claude Code docs pages memory, hooks, context-window, sessions,
-  prompt-caching, costs and interactive-mode (as `.md` from code.claude.com/docs/en/); the API
-  prompt-caching and memory-tool pages (platform.claude.com); three Anthropic engineering posts; the
-  Cline memory bank page; Codex memories; Aider options; LangMem and Letta docs via search; MADR,
-  design-rationale and lab-notebook sources via search.
-- Looked on this machine. The auto-memory directory exists under the main checkout's slug,
-  `~/.claude/projects/<slug>/memory/`, and is empty (created 2026-12-04). The worktrees' slug
-  directories have transcripts and no `memory/`. 22 other project slugs hold memory files, with
-  `MEMORY.md` between 1 and 40 lines. No setting disables auto memory, and `idleCompaction` is false
-  in the user settings. From a worktree, `git rev-parse --path-format=absolute --git-common-dir`
-  printed the main checkout's `.git`, while `--show-toplevel` printed the worktree root.
-- Measured the six largest local transcripts (9 to 18 MB each) with a throwaway Node script that
-  summed the JSON size of message blocks by kind. Only counts were kept, no content.
+**Research**, fetched 2026-12-05: the Claude Code docs pages memory, hooks, context-window,
+sessions, prompt-caching, costs and interactive-mode; the API prompt-caching and memory-tool pages;
+three Anthropic engineering posts; the Cline memory bank page; Codex memories; Aider options; LangMem
+and Letta docs; MADR, design-rationale and lab-notebook sources. In the tree: the idea and its two
+related ideas, `brainstorm` (step 3, Bounds), `handoff` (Rules), ADR 0026 and its contract, ADR
+0030, the 2026-12-04 startup-context finding, proposal 0002 section 4. On this machine: the
+auto-memory directory (empty, created 2026-12-04; 22 other project slugs hold memory files), the
+settings, and a throwaway Node script that summed the JSON size of message blocks by kind in the six
+largest transcripts (9 to 18 MB each; only counts were kept).
+
+**The blind three-arm test**, 2026-12-05, Claude Code 2.1.337, model claude-opus-5-5. In each of
+three downstream projects the same offer prompt went to three arms:
+
+- A: a fork of a long session (`claude --resume <id> --fork-session -p`).
+- B: a fresh `claude -p` given a thinking note distilled from that session's digest (the owner's
+  prompts plus assistant prose).
+- C: a fresh `claude -p` with nothing beyond what any session loads (CLAUDE.md, the handoff, the
+  ideas, auto memory).
+
+Every run was in plan mode with Write and Edit disallowed; git status was unchanged in every repo.
+The owner excluded one project, whose session spanned eight nested repos, one of them a multi-person
+repo whose ideas fall outside the owner's scope. Graded: a 15-active-hour session (9.1 MB
+transcript) and an 8-hour session (11.9 MB). The criterion was insight, not the number of lines
+accepted, because many marginal ideas get accepted anyway; the insightful ones are what is sought.
+The raw material is kept locally by the owner, untracked, because it carries the owner's words.
 
 ## Result
 
+**The test.** In the 15-hour project all three offers were rated excellent, with thoughtful
+moonshots in all three and generally useful near-term and intermediate lines. In the 8-hour project
+the moonshots were of roughly similar quality across arms. Where the handoff, ideas, ADRs and memory
+are current, a fresh session's prompted offer matches a long session's on insight. The note adds
+nothing measurable, and the idea's premise (the best offers need long sessions) was not borne out.
+
+Caveats:
+
+- Two projects, one grader, and each arm ran once per project.
+- A ceiling effect: with all offers rated excellent, the test cannot separate the arms at the top.
+- One offer named the note, so it partly unblinded itself.
+- Two of the notes ran slightly over the 4,000-byte cap set for a note in the test's design (about
+  1.5k tokens, matching the handoff's size guideline).
+
+Cost in USD equivalent:
+
+| Project | A (fork) | note writer | B | C |
+|---|---|---|---|---|
+| 15 h | 2.68 | 0.45 | 0.77 | 0.83 |
+| 8 h | 2.51 | 0.82 | 0.62 | 0.50 |
+| excluded | 2.38 | 0.82 | 0.42 | 0.48 |
+
+A fork wrote 250k to 281k tokens to the cache and read 0.8M to 1.9M; fresh runs wrote 32k to 59k.
+The test settled the question for about $13 in an hour.
+
+Two CLI facts:
+
+1. `claude --resume <id> --fork-session -p --output-format json` reports `total_cost_usd` including
+   the source session's running total. The first fork showed $408 against its own $2.38. Subtract
+   the source session's last recorded cost.
+2. A `claude -p` prompt asking for "a thinking note" of "the reasoning" from a transcript digest was
+   refused on 2 of 3 runs by the API's `reasoning_extraction` safeguard, although the digest held
+   only visible conversation. Rewording it as a "design-rationale summary" of a visible discussion
+   passed. Any hook or skill that asks a model to summarize a session should use the second kind of
+   wording.
+
 **Claude Code's own mechanisms** (code.claude.com/docs/en/hooks, /memory, /context-window, /sessions)
 
-- Hook types: PreCompact, PostCompact and SessionEnd accept `command`, `http` and `mcp_tool` hooks
-  but "not `prompt` or `agent`" (hooks doc, "Prompt-based hooks"). None of them can run a model.
-- PreCompact: input `trigger` (`manual` | `auto`), `custom_instructions`, `transcript_path`. "When a
-  PreCompact hook exits 0 and doesn't block, Claude Code uses its stdout as instructions for the
-  compaction summary", up to 10,000 characters. Lesson: every compaction, auto included, can be
-  asked for a rationale section with no extra turn.
-- PostCompact: no decision control; input carries `compact_summary`, "the conversation summary
-  generated by the compact operation". Lesson: a hook can save that section to a file. The pair
-  needs no wrap-up and no model call beyond the compaction that runs anyway. It fires only in
-  sessions that compact.
-- SessionEnd: no decision control, a 1.5-second default budget. The doc says a per-hook `timeout`
-  raises the budget "up to 60 seconds"; `CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS` overrides it, and
-  the review found that override clamped at 3,600,000 ms. Lesson: it cannot distill; at most it
-  records a pointer.
-- Stop: accepts `prompt` and `agent` hooks, but those return a decision, not a file. Blocking once
-  to ask for the note costs one turn on the full context: the stale-handoff idea's mechanism.
-- Auto memory (/memory): "The `<project>` path is derived from the git repository, so all worktrees
-  and subdirectories within the same repo share one auto memory directory." The default is the
-  main checkout's slug, `autoMemoryDirectory` overrides it, and transcripts are keyed by the
-  session's working directory instead. "The first 200 lines or 25KB of `MEMORY.md`" load at start
-  and are re-injected after compaction; topic files are read on demand. It is not loaded into
-  subagents, except forks. It is machine-local and exempt from transcript cleanup. Its `project`
-  type holds "decisions that Claude can't derive from the code or git history". Lesson: it has
-  exactly the right reader (the coordinator only) and costs one index line at start.
-- Compaction (/context-window): context added by hooks is summarized away. Root CLAUDE.md, auto
-  memory and invoked skill bodies come back, and so do the five most recently modified files read,
-  each under 5,000 tokens. ADR 0030's "tool-read content survives a compaction (assumed not)" is now
-  documented in part otherwise. Lesson: a note read before a compaction is likely re-read after it.
-- Resume and transcripts (/sessions): `--resume` restores the last compaction summary plus later
-  messages. Transcripts are JSONL under `~/.claude/projects/<slug>/` and are deleted after
-  `cleanupPeriodDays`. `/recap` is capped at 400 characters, too small for this use.
-- Measured: assistant prose is 0 to 7% of message bytes in the six transcripts. The rest is tool
-  calls, tool results, thinking and injected text. Lesson: the idea's claim holds that most of a
-  long context adds nothing to a brainstorm. A digest of the prose alone is small.
+- PreCompact, PostCompact and SessionEnd accept `command`, `http` and `mcp_tool` hooks but "not
+  `prompt` or `agent`": none can run a model.
+- PreCompact stdout, up to 10,000 characters, is used "as instructions for the compaction summary",
+  so every compaction can be asked for a rationale section with no extra turn. PostCompact input
+  carries `compact_summary`, so a hook can save that section. It fires only in sessions that compact.
+- SessionEnd has no decision control and a 1.5-second default budget (a per-hook `timeout` raises
+  it). It cannot distill. Stop accepts `prompt` and `agent` hooks, but they return a decision, not a
+  file, and a block costs one turn on the full context.
+- Auto memory: "all worktrees and subdirectories within the same repo share one auto memory
+  directory". The first 200 lines or 25KB of `MEMORY.md` load at start and after compaction; topic
+  files are read on demand. It is machine-local, not loaded into subagents except forks, and its
+  `project` type holds "decisions that Claude can't derive from the code or git history".
+- Compaction summarizes hook-added context away; root CLAUDE.md, auto memory, invoked skill bodies
+  and the five most recently modified files read (each under 5,000 tokens) come back.
+- `--resume` restores the last compaction summary plus later messages. Transcripts are deleted after
+  `cleanupPeriodDays`. `/recap` is capped at 400 characters.
+- Measured: assistant prose is 0 to 7% of message bytes in the six transcripts; the rest is tool
+  calls, results, thinking and injected text. A digest of the prose alone is small.
 
-**Anthropic guidance, other tools, human practice**: one lesson per source.
+**Anthropic guidance, other tools, human practice**
 
-- Effective context engineering (anthropic.com/engineering/effective-context-engineering-for-ai-agents): "structured note-taking" outside the window is this idea; write the compaction prompt for recall first, then precision.
-- Long-running harnesses (anthropic.com/engineering/effective-harnesses-for-long-running-agents): `claude-progress.txt` plus git log is state, as the handoff is; the note is the missing half.
-- Components of agent memory (anthropic.com/engineering/components-of-agent-memory, 2026-11-06): worked-out strategy is the content worth keeping and the injected layer "has to stay relatively small". Write the note after the fact from transcripts ("dreaming"), not as a mid-task step.
-- Memory tool (platform.claude.com/docs/en/agents-and-tools/tool-use/memory-tool): "ASSUME INTERRUPTION": do not depend on an end step, and cap the file.
-- Cline memory bank (docs.cline.bot/prompting/cline-memory-bank): it mixes "Active decisions and considerations" into state and relies on a manual trigger, the failure the idea already names.
-- Codex memories (learn.chatgpt.com/docs/customization/memories): generated "in the background" after a chat goes idle, skipped when rate-limit headroom is low. That is the shipped answer to "nobody wraps up".
-- LangMem background reflection (langchain-ai.github.io/langmem/background_quickstart) and Letta sleep-time agents (docs.letta.com): consolidation is a separate pass, off the hot path.
-- Cursor (forum.cursor.com/t/are-my-memories-gone/144057): Memories lost their UI in 2.1 and moved to Rules. An auto-written store nobody reviews gets demoted.
-- Aider (aider.chat/docs/config/options.html): `--restore-chat-history` replays the raw log. That is the baseline the note must beat.
-- MADR (adr.github.io/madr): "Considered Options" keeps rejected options for settled decisions only, and the tree's ADRs already do that.
-- Design rationale, IBIS and QOC (en.wikipedia.org/wiki/Design_rationale; research-archive.stem.open.ac.uk/stemra-data/uploads/files/KMI-05-18.pdf): capture decays because the writer pays and others benefit, and a hook-written note removes the writer's cost.
-- Lab notebooks and daybooks (hackernoon.com/you-should-be-using-a-software-engineering-daybook; physicslabs.colorado.edu/courses/phys-3330/resources/lab-notebook/): record reasoning and dead ends, dated. They are append-only, so a rolling note departs from them on purpose.
-- None of the tools keeps a separate rationale file. Only Anthropic's memory post separates worked-out reasoning from readable state.
+- Effective context engineering: "structured note-taking" outside the window is this idea.
+- Long-running harnesses: a progress file plus git log is state, as the handoff is.
+- Components of agent memory (2026-11-06): worked-out strategy is the content worth keeping; the
+  injected layer "has to stay relatively small"; write it after the fact from transcripts.
+- Memory tool: "ASSUME INTERRUPTION"; do not depend on an end step, and cap the file.
+- Cline memory bank mixes active decisions into state and relies on a manual trigger. Codex memories
+  are generated in the background after a chat goes idle. LangMem and Letta consolidate in a
+  separate pass off the hot path. Cursor moved its Memories into Rules after an unreviewed store
+  was demoted. Aider replays the raw log, the baseline a note must beat.
+- MADR keeps rejected options for settled decisions only; design-rationale work (IBIS, QOC) finds
+  capture decays because the writer pays and others benefit; lab notebooks and daybooks record
+  reasoning and dead ends, dated and append-only.
+- None of the tools keeps a separate rationale file.
 
-**Prompt caching and usage** (platform.claude.com prompt-caching, code.claude.com costs and prompt-caching)
+**Prompt caching and usage** (platform.claude.com prompt-caching, code.claude.com costs)
 
-- Cache reads cost 0.1 times base input. Writes cost 1.25 times (5-minute TTL) or 2 times (1-hour
-  TTL). The main conversation gets the 1-hour TTL on a subscription within plan usage. The first
-  message after a gap longer than the TTL reprocesses the whole context, and `/compact` is itself a
-  large request. How the plan meters weight cached reads is not published.
-- Lesson: in a session active in 8 or more separate hours, each return after an hour's gap
-  rewrites the whole context at 2 times base. One cold return on a 300k context costs about as much
-  as 20 warm turns. The note saves most by letting the owner end a session at a gap.
+- Cache reads cost 0.1 times base input; writes 1.25 times (5-minute TTL) or 2 times (1-hour TTL).
+  The first message after a gap longer than the TTL reprocesses the whole context. How the plan
+  meters weight cached reads is not published.
+- In a session active in 8 or more separate hours, each return after a gap rewrites the context at
+  2 times base; one cold return on a 300k context costs about 20 warm turns. The test's fork cost
+  (above) shows the same shape: a fork pays 250k to 281k cache writes where a fresh run pays 32k to
+  59k.
 
 **Constraints in this tree**
 
 - ADR 0026 decision 2: the coordinator "generates from what is already in its context". The
-  `brainstorm` Bounds forbid storing a held-back candidate in "a separate pending file", and a no
-  "writes nothing". Step 3 reading any note amends decision 2.
-- ADR 0030: a file `CLAUDE.md` imports loads in every session and subagent. Read by `brainstorm`
-  only, the note costs nothing at startup.
-- ADR 0002's rejection (proposal 0002, section 4) is of per-agent `memory:` frontmatter, a second
-  place "other agents and the human do not read". It is not a ruling on the coordinator's auto
-  memory. Its reasons still bear on any untracked store, so a pilot there has to say why.
-- `.claude/rules/docs.md`, Personal data: tracked text never carries "a recorded conversation". A
+  `brainstorm` Bounds forbid a "separate pending file". A note read at step 3 would have amended ADR 0026 decision 2.
+- ADR 0030: a file `CLAUDE.md` imports loads in every session; read by `brainstorm` only, a note
+  would cost nothing at startup. Its "tool-read content survives a compaction (assumed not)" is
+  contradicted in part: the docs say recently read files come back after a compaction (the tool
+  fact is in `docs/hatchery/reference/claude-code-headless.md`).
+- Proposal 0002 section 4 rejected per-agent `memory:` frontmatter, not the coordinator's auto memory.
+- `.claude/rules/docs.md`, Personal data: tracked text never carries "a recorded conversation"; a
   note distilled from a transcript comes close to that line when it quotes the owner.
 
-## Next
-
-Ranked additions or changes to the idea:
-
-1. Writer: a PreCompact command hook asks for a `Thinking` section in the summary, and a PostCompact command hook saves it. No extra turn.
-2. Fallback for sessions that never compact: when the note is older than the last long transcript, `brainstorm` distills a prose-only digest of that transcript first.
-3. State the content rule: only what "exists only if worked out". Never state, tool output, what git or an ADR holds, or a candidate idea.
-4. An ADR amending 0026 decision 2 is needed either way. It also bars candidates, held-back lines and offers answered no from the note.
-5. Rolling and dated: rewrite, never append, and date each line. A line leaves once it is settled into an ADR, idea or finding. An expiry age such as 14 days is a guess for the pilot, not a sourced figure.
-6. Test with three arms: a long session forked with `--resume --fork-session -p`, fresh plus the note, and fresh alone. The owner grades blind.
-7. Record the usage claim precisely: the saving is mostly avoided cold cache rebuilds and compactions.
-
-Recommendations for the idea's Open questions:
-
-- Home: one rolling file, untracked for the pilot, as a topic file in the auto-memory directory
-  with one pointer line in `MEMORY.md`. Why: only the coordinator reads it, all worktrees of the
-  repository share it, it survives compaction, it costs one line at start, it adds no commit, and
-  the owner's words stay out of tracked text. Why ADR 0002's reasons do not bar it: it is one file
-  with one reader (the coordinator) and one writer, capped and rolling. It is a pilot, and it moves
-  to a tracked file (not under `docs/handoff/`, which would make it a stream, and not dated files in
-  `docs/ideas/` or `docs/findings/`, which pile up) if the test shows value and work spans machines.
-- Resolving the directory in a hook: use `autoMemoryDirectory` when the settings set it. Otherwise
-  take the main checkout's root, the parent of `git rev-parse --path-format=absolute
-  --git-common-dir` (`--show-toplevel` gives a worktree's root, which is wrong). Turn it into a slug
-  by replacing every character outside `[A-Za-z0-9]` with `-`, and append `/memory/` under
-  `~/.claude/projects/`. Never use `dirname(transcript_path)`: in a worktree or subdirectory session
-  it names a directory auto memory never loads. The limit: the slug rule is observed on this machine,
-  not documented, and `CLAUDE_CODE_PROJECT_DIR_NAME` changes it. So the hook writes only when the
-  derived directory already exists, and otherwise prints one line on stderr and writes nothing.
-  If that proves unreliable, a gitignored file in the main checkout (for example under `.claude/`)
-  is the fallback, read by `brainstorm` by path.
-- Writer: the PreCompact and PostCompact pair, plus the stale-note digest at `brainstorm` time.
-  Not a `handoff` step alone, because the owner rarely wraps up. Not SessionEnd, which has no model
-  and a 1.5-second default. Not a Stop block, which costs a turn and is a mechanism the stale-handoff
-  idea already holds for evidence.
-- Size cap: about 40 lines or 4,000 bytes (about 1.5k tokens), in three sections: weighed, rejected
-  and why, open threads. Each line has a date and a pointer. Why: it matches the handoff's
-  guideline, and Anthropic's memory post says that layer must stay small. Over the cap, ADR 0030's
-  size `WARN` applies and nothing refuses.
-
-Contradictions with the idea's premise:
-
-- Rationale is not wholly lost. ADRs, proposals, the ideas' `## Open` sections, commit messages and
-  the compaction summary keep most of it. What is lost is narrower: the owner's spoken preferences,
-  threads half-formed in passing, and offers answered no, which ADR 0026 drops on purpose.
-- Nobody has measured whether the best offers need long sessions. The fresh-alone arm tests it.
-- "Re-reads its whole context, cached or not" is true, but warm reads cost 0.1 times base. The large
-  costs are cold returns and compactions.
-- Auto memory already targets part of this, and it is empty here.
+**What follows.** The idea closes, and its file is deleted: the premise it rested on failed its own
+test, and the research found no mechanism the test left worth building (a PreCompact and PostCompact
+writer, a stale-note digest, an ADR amending ADR 0026 decision 2). The practice that follows is
+that no session is kept open for a brainstorm: `brainstorm` step 3 and the `handoff` skill say so.
+Two side results are kept for later work: CLI fact 1 and the wording in CLI fact 2 apply to any
+harness or hook that forks a session or asks a model to summarize one, and the test method (blind
+arms, writes disallowed, a grading sheet with a separate key) is filed as an idea.
