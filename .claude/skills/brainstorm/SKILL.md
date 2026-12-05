@@ -42,7 +42,8 @@ candidates, one line and an anchor each, and the coordinator makes the offer.
    check per candidate: the anchor exists; the tree lacks it; no open idea matches (compare the
    listing's titles, then read the likely files with the Read tool); one primitive is not split into
    several features. A match becomes an entry on that file (`Came up again:`, `New:` or `Use:`),
-   not a new file.
+   not a new file. A long session is not needed for this: a fresh session that has read the handoff
+   and the ideas offers as well when both are current (tested 2026-12-05), so no session is kept open for a brainstorm.
 4. Make the offer: the header, then at most nine numbered lines, about three each near-term,
    intermediate and moonshot (formats below). One prompted offer per session; an offer the owner
    asks for in so many words, and the offer after an update from the base, are always made and do

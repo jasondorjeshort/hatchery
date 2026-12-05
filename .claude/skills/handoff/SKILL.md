@@ -76,6 +76,8 @@ shape: `split.md` beside this file replaces step 2 and the first rule below; the
 - In this shape the handoff has exactly the four sections above. Other skills say "the handoff's
   Waiting on user" or "Open findings"; in the split shape `split.md` says where each lives.
 - Never write procedure, rationale, or history here. Git log has the history; ADRs have the why.
+- Once step 5 has committed, the session can end: a brainstorm does not need it kept open, and a
+  fresh session runs `/brainstorm` as well.
 - If the file is missing (a decanted project may have deleted it), recreate it from the template
   rather than skipping the step.
 - The chain is checked, not assumed: `/context` lists `docs/HANDOFF.md` under Memory files (in the
