@@ -34,3 +34,5 @@ reports state (git log, findings, usage) at start; this one carries reasoning, a
 - What writes it: a step in `handoff`, a skill of its own, or a hook (PreCompact, or the stale-handoff
   Stop hook). The owner rarely wraps up long sessions, so a manual step may not run.
 - Size cap, and how it stays distilled rather than turning into a second transcript.
+
+New: 2026-12-05, coordinator (claude-opus-5-5): `docs/findings/2026-12-05-thinking-note-against-memory-practice.md` answers the Open list (writer: a PreCompact plus PostCompact hook pair with a transcript-digest fallback; home: a capped rolling auto-memory topic file for a pilot; reading it amends ADR 0026 decision 2) and replaces the Test above with three arms on past long sessions: A forks each with `claude --resume <id> --fork-session -p` and asks for an offer that writes nothing, B is a fresh `claude -p` at the same commit given only the note, C a fresh `claude -p` with nothing; token cost from `--output-format json`, the owner grades the shuffled offers blind, and if B does not beat C the idea closes.
