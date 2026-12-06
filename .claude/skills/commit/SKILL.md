@@ -81,6 +81,15 @@ Push `main`. The user asked: "<the user's words, quoted>".
 Run your checks in order and stop at the first failure.
 ```
 
+A push of a repository of its own inside this one (a base's clone in its workshop) names its
+directory; the pusher runs every check inside it, under its rules (`pusher.md`, "Another
+repository"), and infers nothing:
+
+```
+Push <branch> of <dir> (a repository of its own). The user asked: "<the user's words, quoted>".
+Run your checks inside it, under its rules, in order, and stop at the first failure.
+```
+
 Commit nothing on that branch from the launch until the pusher reports; the pusher pushes the one SHA it checked, and a later commit waits for the next push.
 
 Whoever pushes, main session or pusher, proves it the same way: `git fetch`, then the remote head (`git rev-parse @{u}`, on `origin`) must equal the SHA that was checked and pushed, not HEAD, and the report quotes both. A command's own "pushed" echo is not evidence (`docs/hatchery/reference/claude-code-on-windows.md`, Working directory and git).

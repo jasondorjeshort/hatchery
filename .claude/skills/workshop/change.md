@@ -30,13 +30,13 @@ installed copy and are never edited for a base change (`SKILL.md`, "The two copi
    committed in the workshop.
 8. One review of the base's unpushed commit and of the workshop's (`one-review` agreement section):
    one reviewer, both ranges, the base's handoff back at its fixed text.
-9. The push. While the two Deferred changes of ADR 0031 (rule 20 scanning a nested repository by
-   its own privacy section, and the pusher following a nested repository's own rules) are unbuilt,
-   the base is pushed only from a session started in `hatchery/`, by that session's own pusher; for
-   a change to a hook, the status line or `settings.json`, that session first exercises the changed
-   file once through its seam (`node .claude/hooks/test-hooks.js --input <file> <hook>`) and once
-   live, and reports both. No main session pushes the base. Once both are built, the push is a fresh
-   pusher's single call `git -C hatchery push origin <checked-sha>:refs/heads/main` from the
-   workshop session.
+9. The push: a fresh pusher's, launched from the workshop session with the `commit` skill's brief
+   for a repository of its own, for `hatchery`. It runs the base's own check list inside
+   `hatchery/` and pushes with the single call
+   `git -C hatchery push origin <checked-sha>:refs/heads/main`. The guard, the agent file and the skills that judge this push are
+   the workshop's installed copies, so a change to one of them governs pushes only after step 10; a
+   change to a hook, the status line or `settings.json` is exercised through its seam before the
+   push (`cd hatchery && node .claude/hooks/test-hooks.js --input <file> <hook>`), and step 10 is
+   its first live run. No main session pushes the base.
 10. Then `update-from-hatchery` in the workshop, which brings the change into its installed copy
     and bumps its base line; `node .claude/skills/workshop/check.js` passes after it.
