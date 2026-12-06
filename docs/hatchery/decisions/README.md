@@ -27,8 +27,8 @@ Decisions so far:
   hooks, and [section 3, the usage gate and status line](0002-hook-specs-usage.md).
 - [0004 Adopting the Hatchery practice](0004-adopt-hatchery.md): an existing project takes
   the practice as files from `hatchery/main`, records the base commit in its own ADR, and updates by
-  three-way patch; merging stays the path for decanted projects. (0003 and 0005 are proposals in
-  Hatchery not yet promoted; the numbers stay theirs.) Superseded in part by 0016 (the merging
+  three-way patch; merging stays the path for decanted projects. (0003 and 0005 are proposals
+  not yet promoted, kept in the base's workshop; the numbers stay theirs.) Superseded in part by 0016 (the merging
   sentence, the practice-set table, the fold, the two modes).
 - [0006 Hook policy file](0006-hook-policy-file.md): each project's choices for the hooks
   (who commits and pushes, deletable branches, usage lines, cap exemptions) live in

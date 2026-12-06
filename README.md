@@ -26,9 +26,9 @@ Create a new project from the Hatchery base. Preconditions, stop and tell me if 
 `origin` pointing at the Hatchery repository; the `decant` skill is listed. Rename the remote
 `origin` to `hatchery`, add `origin` pointing at <new project remote URL>, and confirm both with
 `git remote -v`. Load the `decant` skill and follow it to the end: replace the README, write
-CLAUDE.md from the skill's template (the agreement imports), set .claude/hooks/policy.json (ask me about thresholds), reset docs/HANDOFF.md and
-docs/ideas/, clear docs/findings/, docs/reference/ and docs/design/decisions/ to their READMEs
-(Hatchery's records stay in docs/hatchery/), delete the proposals (my own ADRs start at 0001), and commit through the runner.
+CLAUDE.md from the skill's template (the agreement imports), set .claude/hooks/policy.json (ask me about thresholds), write
+this project's docs/HANDOFF.md and its provenance ADR (my own ADRs start at 0001; Hatchery's records stay in docs/hatchery/),
+and commit through the runner.
 Do not push. Report the remotes, the files you changed, the policy choices, and the first design step.
 ```
 
@@ -88,14 +88,17 @@ no application code. What it does contain:
 - `.claude/agents/`: subagents with models matched to their job (architect and critic on
   Fable, coder and reviewer on Opus, tester and pusher on Sonnet, runner on Haiku).
 - `.claude/skills/`: the procedures (proposal, ADR, handoff, debug interface, finding, commit,
-  brief, decant, update-from-hatchery, adopt-hatchery, carry-back, triage, brainstorm), loaded on demand.
+  brief, decant, update-from-hatchery, adopt-hatchery, carry-back, triage, brainstorm), loaded on demand;
+  and `workshop`, the base's own side, which runs only in a base's workshop (below).
 - `.claude/hooks/` and `.claude/statusline.js`: a status line showing the 5-hour and weekly plan
   meters, a gate that refuses new subagents at 50%, a guard against destructive git, and a post-edit check on
   documentation conventions.
 - `.claude/rules/docs.md`: conventions that load only when files under `docs/` are touched.
-- `docs/`: `HANDOFF.md` (where work stands, imported into every session), `ideas/` (one dated file
-  per idea), the design skeleton with proposals and ADRs, `reference/` for durable facts, `findings/` for
-  investigation results. `docs/README.md` is the map.
+- `docs/`: the skeleton a project fills. `HANDOFF.md` (where work stands, imported into every
+  session), `ideas/` (one dated file per idea), the design skeleton with proposals and ADRs,
+  `reference/` for durable facts, `findings/` for investigation results; here each holds its README
+  alone and the handoff is a fixed text. `docs/README.md` is the map; Hatchery's own records ship
+  in `docs/hatchery/`.
 - `LICENSE` and `LICENSES/`: GPL-3.0-or-later by default, LGPL-3.0-or-later text for linkable components.
 
 Layout and reasoning: [`docs/hatchery/decisions/0002-repository-layout.md`](docs/hatchery/decisions/0002-repository-layout.md).
@@ -126,6 +129,28 @@ came from in an ADR in your project; your history, README, docs layout, and exis
 Decisions a model must not make alone (a license, a rule of yours that contradicts one of
 Hatchery's) are put to you with both texts. Reasoning and the exact list of what is copied, merged,
 or added only where absent: [`docs/hatchery/decisions/0004-adopt-hatchery.md`](docs/hatchery/decisions/0004-adopt-hatchery.md).
+
+## Developing the base
+
+This repository carries only what a project receives. Work on the base itself, its ideas,
+findings, proposals and handoff and the records of how it is run, is planned and recorded in a
+workshop: a repository of your own that holds a clone of this one as an ignored `hatchery/`
+directory. To build one:
+
+1. Create an empty repository of your own, private or not, and clone it.
+2. Inside it, clone this repository as `hatchery/` (the clone line of the first prompt, with
+   `hatchery` as the directory), add the line `/hatchery/` to its `.gitignore` and commit that.
+3. Start Claude Code in the workshop and paste the third prompt above, so the workshop adopts the
+   practice like any existing project.
+4. Load the `workshop` skill there and do its set-up.
+
+The `workshop` skill is then the procedure: how a change to the base is built under `hatchery/`
+and pushed, how a project's carry-back branch is landed or declined, and how a project's idea for
+the base is filed. What a workshop is: [`docs/hatchery/reference/workshop.md`](docs/hatchery/reference/workshop.md);
+the decision: [`docs/hatchery/decisions/0031-template-and-workshop.md`](docs/hatchery/decisions/0031-template-and-workshop.md).
+A fork that develops the base in place, without a workshop, removes the `template` key from
+`.claude/hooks/fitness.json`, since the check `TP1 template` fails as soon as this repository
+tracks working state.
 
 ## License
 

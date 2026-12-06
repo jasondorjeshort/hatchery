@@ -27,6 +27,8 @@
 //       fitness contract); --verbose lists every file scanned and how each require was classed.
 //       --only F runs F1 and the cases that test the check on scratch trees. An --only that
 //       selects no case is a usage error (exit 2).
+//   node .claude/hooks/test-hooks.js --only TP
+//       run the template check on this repository (TP1; ADR 0031) and its scratch-tree cases.
 //
 // Isolation: post-edit cases run against a scratch tree in the OS temp dir (deleted at
 // the end); git-guard cases run in two scratch repositories (one on main, one on task/T1);
@@ -34,7 +36,8 @@
 // CLAUDE_CONFIG_DIR unless the case sets it to a scratch dir. Every case names
 // its policy file through HOOK_POLICY_FILE: the Hatchery fixture, an example, none, or a scratch
 // file. No file of the repository is read except to check that policy.json loads, in F1 the
-// files .claude/hooks/fitness.json names, in O1 the tracked paths against ownership.json, in A1
+// files .claude/hooks/fitness.json names, in TP1 the tracked paths under the directories its
+// template key names (skipped where a hatchery remote or a base line exists, ADR 0031), in O1 the tracked paths against ownership.json, in A1
 // the files under .claude/agreement/, in A2 usage-gating.md and hold.md, and in A3 those under
 // .claude/rules/ (all skipped where a hatchery remote exists, ADR 0016), in
 // CB1 the authors and committers of main against policy.json (skipped likewise, ADR 0019),
@@ -50,7 +53,9 @@
 // with HOME at an empty scratch dir (or the case's own, for the never and allow files); group UF
 // and case S56 show that a set finish changes neither the gate nor the status line, whoever calls
 // (ADR 0027); group PS is the policy-schema
-// compatibility check (PS1 reads this repository's policy.schema.json, ADR 0013); the line
+// compatibility check (PS1 reads this repository's policy.schema.json, ADR 0013); group TP is the
+// template check (ADR 0031) and group WK the workshop skill's check.js and post-edit-nested.js, both
+// on scratch repositories past TP1; the line
 // above the totals lists the groups that ran. Exit codes: 0 all pass (a
 // SKIP is not a failure), 1 any failure, 2 usage error.
 'use strict';
@@ -2783,11 +2788,11 @@ if (selected('S09')) {
       return (a.five_hour.used_percentage === 55 && b.five_hour.used_percentage === 10 && c.out.includes('5h 55%') && c.out.includes('7d 20%')) ||
         `s1 ${JSON.stringify(a)}, s2 ${JSON.stringify(b)}, line ${c.out}`;
     }],
-    ['S30', 'label present: written to the file, account segment after ctx', (h) => fs.writeFileSync(path.join(h, '.claude.json'), login('uuid-a', 'jdorje@example.com')), (c) => {
+    ['S30', 'label present: written to the file, account segment after ctx', (h) => fs.writeFileSync(path.join(h, '.claude.json'), login('uuid-a', 'owner@example.com')), (c) => {
       c.render(pay('s1', 24, 72));
       const j = readJ(stFile(c.h, 's1'));
-      return (j.account && j.account.uuid === 'uuid-a' && j.account.organizationUuid === 'org-1' && j.account.email === 'jdorje@example.com' &&
-        c.out.startsWith('M | ctx n/a | jdorje | 5h 24% (hold 50) ->')) || `file ${JSON.stringify(j)}, line ${c.out}`;
+      return (j.account && j.account.uuid === 'uuid-a' && j.account.organizationUuid === 'org-1' && j.account.email === 'owner@example.com' &&
+        c.out.startsWith('M | ctx n/a | owner | 5h 24% (hold 50) ->')) || `file ${JSON.stringify(j)}, line ${c.out}`;
     }],
     ['S31', 'label from CLAUDE_CONFIG_DIR, not the home directory', (h, cfg) => {
       fs.writeFileSync(path.join(h, '.claude.json'), login('uuid-a', 'a@example.com'));
@@ -3145,6 +3150,244 @@ function fitnessDeps(root) {
     report(id, label, got === want && missing.length === 0,
       got !== want ? `expected ${JSON.stringify(want)}; got ${JSON.stringify(got)}` : `verbose log lacks ${JSON.stringify(missing)}`);
     if (opt.verbose) for (const l of [`check: ${got}`, ...r.log]) process.stdout.write(`     ${l}\n`);
+  }
+}
+
+// ---------- the template check (group TP; ADR 0031, 0031-template-edits.md section 2) ----------
+// TP1 reads this repository, like F1: in a tree that is Hatchery by the adr skill's test (no
+// hatchery remote, no "Hatchery base:" line under docs/design/decisions/) and whose fitness.json
+// has the key template, each directory of template.empty tracks its README.md and nothing else, and
+// docs/handoff/ tracks nothing (git ls-files, so the index is what is judged). Exempt: an idea file
+// a skip entry of the same config names in its idea field (the lift of ADR 0013). A project keeps
+// the key it received and skips. A config error fails in the same line and never exits 2. TP2 to
+// TP10 run the check on scratch repositories.
+const TP_LIFT = 'lift: move it to the base\'s workshop, a skip entry (coordinator, one push, named in the commit message), or, for a base developed in place, remove the template key';
+function templateCheck(root) {
+  const failed = (detail) => ({ status: 'FAIL', rest: `template: ${detail}; from ${FIT_CONFIG} template; ${TP_LIFT}` });
+  const g = (...args) => spawnSync('git', ['-C', root, '-c', 'core.quotePath=false', ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const remotes = g('remote');
+  let baseLine = false;
+  const walk = (d) => {
+    let es = [];
+    try { es = fs.readdirSync(d, { withFileTypes: true }); } catch (_) { return; }
+    for (const e of es) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.isFile() && /^Hatchery base: [0-9a-f]{7,40}/m.test(fs.readFileSync(p, 'utf8'))) baseLine = true;
+    }
+  };
+  walk(path.join(root, 'docs', 'design', 'decisions'));
+  if ((remotes.stdout || '').split(/\r?\n/).includes('hatchery') || baseLine) return { status: 'SKIP', rest: 'template: hatchery remote or base line' };
+  let cfg;
+  try {
+    cfg = JSON.parse(fs.readFileSync(path.join(root, ...FIT_CONFIG.split('/')), 'utf8').replace(/^﻿/, ''));
+  } catch (e) { return failed(`config unreadable (${e.code || e.message})`); }
+  if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) return failed('config malformed (not an object)');
+  if (!Object.prototype.hasOwnProperty.call(cfg, 'template')) return { status: 'SKIP', rest: 'template: no template key' };
+  const t = cfg.template;
+  if (!t || typeof t !== 'object' || Array.isArray(t)) return failed('config malformed (template is not an object)');
+  if (!Array.isArray(t.empty) || !t.empty.every((s) => typeof s === 'string' && s !== '')) return failed('config malformed (empty is not a list of strings)');
+  const dirs = t.empty.map((d) => d.replace(/\/+$/, ''));
+  for (const d of dirs) {
+    let isDir = false;
+    try { isDir = fs.statSync(path.join(root, ...d.split('/'))).isDirectory(); } catch (_) { /* absent */ }
+    if (!isDir) return failed(`config malformed (${d} does not exist)`);
+  }
+  const exempt = new Set((Array.isArray(cfg.skip) ? cfg.skip : [])
+    .map((e) => (e && typeof e === 'object' && typeof e.idea === 'string' ? e.idea : null))
+    .filter((p) => p !== null && /^docs\/ideas\/[^/]+$/.test(p)));
+  const listed = (d) => {
+    const r = g('ls-files', '-z', '--', d);
+    if (r.status !== 0) return null;
+    return (r.stdout || '').split('\0').filter((p) => p !== '');
+  };
+  const bad = [];
+  for (const d of dirs) {
+    const files = listed(d);
+    if (files === null) return failed(`git ls-files -- ${d} failed`);
+    if (!files.includes(`${d}/README.md`)) bad.push(`${d}/README.md (missing)`);
+    for (const p of files) if (p !== `${d}/README.md` && !exempt.has(p)) bad.push(p);
+  }
+  const handoff = listed('docs/handoff');
+  if (handoff === null) return failed('git ls-files -- docs/handoff failed');
+  bad.push(...handoff);
+  if (bad.length === 0) return { status: 'PASS', rest: 'template' };
+  const shown = bad.slice(0, 5).join(', ') + (bad.length > 5 ? ` and ${bad.length - 5} more` : '');
+  return failed(`${shown} ${bad.length === 1 ? 'is' : 'are'} development state`);
+}
+
+{
+  if (selected('TP1')) {
+    const r = templateCheck(path.resolve(HOOKS, '..', '..'));
+    noteGroup('TP1');
+    process.stdout.write(`${r.status} TP1 ${r.rest}\n`);
+    if (r.status === 'FAIL') fail++; else if (r.status === 'SKIP') skipped++; else pass++;
+  }
+  const EMPTY = ['docs/ideas', 'docs/operator', 'docs/findings', 'docs/reference', 'docs/design/proposals', 'docs/design/decisions'];
+  const FINDING = 'docs/findings/2026-01-01-x.md';
+  const IDEA = 'docs/ideas/2026-01-01-left-pad.md';
+  const SKIP = { check: 'deps', reason: 'left-pad until its copy lands', date: '2026-01-01', idea: IDEA };
+  const failLine = (detail) => `FAIL template: ${detail}; from ${FIT_CONFIG} template; ${TP_LIFT}`;
+  const tg = (dir, ...args) => {
+    const r = spawnSync('git', ['-C', dir, '-c', 'user.name=hooks-test', '-c', 'user.email=hooks-test@example.invalid', ...args], { encoding: 'utf8' });
+    if (r.status !== 0) { process.stderr.write(`test-hooks: git ${args.join(' ')} failed: ${r.stderr}\n`); process.exit(2); }
+  };
+  // [id, label, config (null: no fitness.json key template), extra files { rel: text }, remote?, expected line]
+  const withKey = (extra) => Object.assign({ deps: { budget: 0, paths: ['.claude/hooks/*.js'] }, skip: [], template: { empty: EMPTY } }, extra || {});
+  const TP = [
+    ['TP2', 'a scratch tree with one finding fails, the line carries the lift', withKey(), { [FINDING]: '# x\n' }, false,
+      failLine(`${FINDING} is development state`)],
+    ['TP3', 'the same with a hatchery remote skips', withKey(), { [FINDING]: '# x\n' }, true, 'SKIP template: hatchery remote or base line'],
+    ['TP4', 'the same with a base line under docs/design/decisions skips', withKey(),
+      { [FINDING]: '# x\n', 'docs/design/decisions/0001-decanted-from-hatchery.md': '# 0001\n\nHatchery base: 0123456789abcdef0123456789abcdef01234567\n' }, false,
+      'SKIP template: hatchery remote or base line'],
+    ['TP5', 'the same without the template key skips', { deps: { budget: 0, paths: ['.claude/hooks/*.js'] }, skip: [] }, { [FINDING]: '# x\n' }, false,
+      'SKIP template: no template key'],
+    ['TP6', 'an idea a skip entry names passes', withKey({ skip: [SKIP] }), { [IDEA]: '---\ndate: 2026-01-01\nkind: chore\n---\n# Left-pad\n' }, false,
+      'PASS template'],
+    ['TP7', 'a file under docs/handoff/ fails', withKey(), { 'docs/handoff/design.md': '# Design\n' }, false,
+      failLine('docs/handoff/design.md is development state')],
+    ['TP8', 'every directory at its README alone passes', withKey(), {}, false, 'PASS template'],
+    ['TP9', 'empty not a list of strings: fails as a config error', withKey({ template: { empty: 'docs/ideas' } }), {}, false,
+      failLine('config malformed (empty is not a list of strings)')],
+    ['TP10', 'a listed directory that does not exist: fails as a config error', withKey({ template: { empty: [...EMPTY, 'docs/nosuch'] } }), {}, false,
+      failLine('config malformed (docs/nosuch does not exist)')],
+  ];
+  for (const [id, label, cfg, files, remote, want] of TP) {
+    if (!selected(id)) continue;
+    const root = path.join(scratch, `tp-${id}`);
+    const all = Object.assign({ [FIT_CONFIG]: JSON.stringify(cfg) }, ...EMPTY.map((d) => ({ [`${d}/README.md`]: `# ${d}\n` })), files);
+    for (const [rel, text] of Object.entries(all)) {
+      const f = path.join(root, ...rel.split('/'));
+      fs.mkdirSync(path.dirname(f), { recursive: true });
+      fs.writeFileSync(f, text);
+    }
+    tg(root, 'init', '-q');
+    tg(root, 'add', '-A');
+    if (remote) tg(root, 'remote', 'add', 'hatchery', 'https://example.invalid/hatchery.git');
+    const r = templateCheck(root);
+    const got = `${r.status} ${r.rest}`;
+    report(id, label, got === want, `expected ${JSON.stringify(want)}; got ${JSON.stringify(got)}`);
+  }
+}
+
+// ---------- the workshop skill's scripts (group WK; ADR 0031, 0031-template-edits.md section 3) ----------
+// check.js and post-edit-nested.js run in a scratch workshop: a repository whose first commit
+// stands in for the base line, its provenance ADR naming that commit, and an ignored hatchery/
+// clone whose post-edit.js is a stub that prints the cwd it was handed.
+{
+  const WK_IDS = ['WK01', 'WK02', 'WK03', 'WK04', 'WK05', 'WK06', 'WK07', 'WK08', 'WK09', 'WK10', 'WK11'];
+  if (WK_IDS.some(selected)) {
+    const SKILL = path.join(HOOKS, '..', 'skills', 'workshop');
+    const W = path.join(scratch, 'wk-workshop');
+    const wg = (dir, ...args) => {
+      const r = spawnSync('git', ['-C', dir, '-c', 'user.name=hooks-test', '-c', 'user.email=hooks-test@example.invalid',
+        '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', ...args], { encoding: 'utf8' });
+      if (r.status !== 0) { process.stderr.write(`test-hooks: git ${args.join(' ')} failed: ${r.stderr}\n`); process.exit(2); }
+      return (r.stdout || '').trim();
+    };
+    const put = (root, files) => {
+      for (const [rel, text] of Object.entries(files)) {
+        const f = path.join(root, ...rel.split('/'));
+        if (text === null) { fs.rmSync(f, { force: true }); continue; }
+        fs.mkdirSync(path.dirname(f), { recursive: true });
+        fs.writeFileSync(f, text);
+      }
+    };
+    const copy = (rel) => fs.readFileSync(path.join(HOOKS, '..', '..', ...rel.split('/')), 'utf8');
+    const COPIED = ['.claude/hooks/ownership.js', '.claude/hooks/ownership.json', '.claude/hooks/policy.js', '.claude/hooks/imports.js',
+      '.claude/hooks/queue-list.js', '.claude/skills/workshop/check.js', '.claude/skills/workshop/post-edit-nested.js'];
+    fs.mkdirSync(W, { recursive: true });
+    wg(W, 'init', '-q');
+    put(W, Object.assign({ '.gitignore': '/hatchery/\n', '.claude/x.md': 'base text\n', 'docs/ideas/README.md': '# Ideas\n' },
+      ...COPIED.map((rel) => ({ [rel]: copy(rel) }))));
+    wg(W, 'add', '-A');
+    wg(W, 'commit', '-q', '-m', 'base');
+    const B = wg(W, 'rev-parse', 'HEAD');
+    const ADR = 'docs/design/decisions/0001-adopted-from-hatchery.md';
+    const adr = (rows) => `# 0001. Adopted from Hatchery\n\nHatchery base: ${B}\n\n## Departures\n\n| Path | Reason | Carry-back |\n|---|---|---|\n${rows}\n## Consequences\n\nNone.\n`;
+    put(W, { [ADR]: adr('') });
+    wg(W, 'add', '-A');
+    wg(W, 'commit', '-q', '-m', 'adopt');
+    const H = path.join(W, 'hatchery');
+    fs.mkdirSync(H, { recursive: true });
+    wg(H, 'init', '-q');
+    put(H, { '.claude/hooks/post-edit.js': 'let s = ""; process.stdin.on("data", (c) => (s += c)); process.stdin.on("end", () => { const i = JSON.parse(s); process.stdout.write("stub cwd=" + i.cwd + " file=" + i.tool_input.file_path); });\n' });
+    const check = () => {
+      const r = spawnSync(NODE, [path.join(W, '.claude', 'skills', 'workshop', 'check.js')], { cwd: W, encoding: 'utf8', timeout: 60000 });
+      return { code: r.status, out: r.stdout || '', err: r.stderr || '' };
+    };
+    const nested = (payload, cwd) => {
+      const r = spawnSync(NODE, [path.join(SKILL, 'post-edit-nested.js')], { cwd: cwd || W, input: payload, encoding: 'utf8', timeout: 60000 });
+      return { code: r.status, out: r.stdout || '', err: r.stderr || '' };
+    };
+    const pay = (file, cwd) => JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Edit', cwd: cwd || W, tool_input: { file_path: file } });
+    const b7 = B.slice(0, 7);
+    const ALL_PASS = 'PASS drift\nPASS prefix\nPASS gate\nworkshop-check: 3 lines, 0 FAIL\n';
+    if (selected('WK01')) {
+      const r = check();
+      report('WK01', 'check.js in a clean workshop: drift, prefix and gate pass, exit 0', r.code === 0 && r.out === ALL_PASS, `exit ${r.code}, err ${r.err}`, r.out);
+    }
+    put(W, { '.claude/x.md': 'edited in the installed copy\n' });
+    if (selected('WK02')) {
+      const r = check();
+      const want = `FAIL drift: .claude/x.md differs from the base line; lift: git checkout ${b7} -- .claude/x.md, or a departure row\nPASS prefix\nPASS gate\nworkshop-check: 3 lines, 1 FAIL\n`;
+      report('WK02', 'check.js: an edited installed copy of a base-owned file fails drift with the lift, exit 1', r.code === 1 && r.out === want, `exit ${r.code}, err ${r.err}`, r.out);
+    }
+    if (selected('WK07')) {
+      const r = nested(pay(path.join(W, '.claude', 'x.md')));
+      const d = parseDecision(r.out);
+      report('WK07', 'post-edit-nested: an edit to the installed copy of a base file names the base\'s file',
+        r.code === 0 && !!d && d.context === 'workshop: installed copy; the base\'s file is hatchery/.claude/x.md', `exit ${r.code}`, r.out);
+    }
+    put(W, { [ADR]: adr('| `.claude/x.md` | the workshop\'s own wording | none: specific to a workshop |\n') });
+    if (selected('WK03')) {
+      const r = check();
+      report('WK03', 'check.js: the same path with a departure row passes drift', r.code === 0 && r.out === ALL_PASS, `exit ${r.code}, err ${r.err}`, r.out);
+    }
+    if (selected('WK11')) {
+      // No row; update.exclude names the directory, which git's :(exclude) pathspec reads as covering it.
+      put(W, { [ADR]: adr(''), '.claude/hooks/policy.json': JSON.stringify({ update: { exclude: ['.claude'] } }) });
+      const r = check();
+      put(W, { [ADR]: adr('| `.claude/x.md` | the workshop\'s own wording | none: specific to a workshop |\n'), '.claude/hooks/policy.json': null });
+      report('WK11', 'check.js: an update.exclude naming a directory covers the paths under it', r.code === 0 && r.out === ALL_PASS, `exit ${r.code}, err ${r.err}`, r.out);
+    }
+    if (selected('WK08')) {
+      const a = nested(pay(path.join(W, '.claude', 'x.md')));
+      const b = nested(pay(path.join(W, '.claude', 'new.md')));
+      const c = nested(pay(path.join(W, 'docs', 'ideas', 'README.md')));
+      report('WK08', 'post-edit-nested: a rowed path, a path absent at the base line and a project-owned path print nothing',
+        a.code === 0 && a.out === '' && b.code === 0 && b.out === '' && c.code === 0 && c.out === '', `outs ${JSON.stringify([a.out, b.out, c.out])}`);
+    }
+    put(W, { 'docs/ideas/2026-01-01-x.md': '---\ndate: 2026-01-01\nkind: chore\n---\n# For the base: a defect\n' });
+    if (selected('WK04')) {
+      const r = check();
+      const want = 'PASS drift\nFAIL prefix: 2026-01-01-x.md; lift: retitle it, an idea for the base is an ordinary idea here\nPASS gate\nworkshop-check: 3 lines, 1 FAIL\n';
+      report('WK04', 'check.js: an idea titled For the base: fails prefix', r.code === 1 && r.out === want, `exit ${r.code}, err ${r.err}`, r.out);
+    }
+    put(W, { 'docs/ideas/2026-01-01-x.md': null });
+    if (selected('WK06')) {
+      const file = path.join(H, '.claude', 'hooks', 'post-edit.js');
+      const r = nested(pay(file));
+      report('WK06', 'post-edit-nested: an edit under hatchery/ is relayed to the base\'s post-edit.js with cwd set to hatchery/',
+        r.code === 0 && r.out === `stub cwd=${H} file=${file}`, `exit ${r.code}, err ${r.err}`, r.out);
+    }
+    if (selected('WK09')) {
+      const r = nested('not json');
+      report('WK09', 'post-edit-nested: a payload it cannot parse prints nothing, exit 0', r.code === 0 && r.out === '', `exit ${r.code}`, r.out);
+    }
+    if (selected('WK10')) {
+      const other = path.join(scratch, 'wk-noclone');
+      fs.mkdirSync(other, { recursive: true });
+      const r = nested(pay(path.join(other, '.claude', 'x.md'), other));
+      report('WK10', 'post-edit-nested: no clone at hatchery/ prints nothing, exit 0', r.code === 0 && r.out === '', `exit ${r.code}`, r.out);
+    }
+    wg(H, 'remote', 'add', 'hatchery', 'https://example.invalid/hatchery.git');
+    if (selected('WK05')) {
+      const r = check();
+      const want = 'PASS drift\nPASS prefix\nFAIL gate: no base checkout at hatchery/\nworkshop-check: 3 lines, 1 FAIL\n';
+      report('WK05', 'check.js: a clone at hatchery/ with a hatchery remote fails the gate', r.code === 1 && r.out === want, `exit ${r.code}, err ${r.err}`, r.out);
+    }
   }
 }
 

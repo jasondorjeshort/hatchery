@@ -26,8 +26,10 @@ proposal; major choices arrive here through the `proposal` skill.
 3. Context says what forced the decision and what was verified, with sources. Decision is concrete:
    names, paths, data shapes, boundaries, failure modes, and every deferred item with the trigger
    that revives it. Consequences include the costs, not only the benefits. An incompatible change
-   to a promised surface (ADR 0013) carries a Migration table, one row per tree: Tree, Arrives by
-   update, The project edits, When, Check (ADR 0026).
+   to a promised surface (ADR 0013) carries a Migration table: Tree, Arrives by update, The project
+   edits, When, Check (ADR 0026). One row per kind of tree (decanted, adopted, on a base older than
+   a named commit); where no such row can carry an instruction one tree needs, a row may name that
+   tree by its role, without its internals, and is redacted once executed (Redact, below; ADR 0031).
 4. If anything exceeds 150 lines (specs, tables), put it in a sibling file
    `NNNN-<topic>.md` and link it from the ADR.
 5. Index: add a line to the 'Decisions so far' list of the directory's index:
@@ -49,3 +51,15 @@ proposal; major choices arrive here through the `proposal` skill.
 
 Only for tables the ADR itself says are living (ADR 0001 components table is one). Edit the table,
 nothing else, and say so in the commit message.
+
+## Redact
+
+A third kind of edit to a record, beside Supersede and Amend (ADR 0031, item 4): a tree's name, an
+account or a fact about a machine leaves the body of a shipped record; the line
+`[redacted: <what kind of text>; ADR NNNN]` replaces it; an ADR authorises each redaction by
+naming the file and the lines; nothing else in the body changes. A migration row is redacted only
+after the tree it names has executed it, shown by the row's own check or stated end state run in
+that tree's checkout; a pending row stays as it reads.
+
+In a table, the marker fills the row's first cell and the other cells stay empty, so the table
+holds: `| [redacted: <what kind of text>; ADR NNNN] | | |`.

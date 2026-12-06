@@ -10,4 +10,3 @@ already certain. When a fact turns out to be wrong, fix it and bump `verified:`;
 
 | File | Topic | Verified |
 |---|---|---|
-| `claude-swap.md` | The `cswap` account switcher: where its state and Claude Code's config live, `switch`, `run` and `CLAUDE_CONFIG_DIR`, `auto` and its exit codes, the `list --json` contract, the usage endpoint budget. | 2026-10-16 |
