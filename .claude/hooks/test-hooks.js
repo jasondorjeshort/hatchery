@@ -903,8 +903,9 @@ for (const [n, command, agent, cwd, want] of GP) {
     must(tagWord.dir, ['tag', '-a', 'v9', '-m', `release, questions to ${OTHER}`]);
     pv('PV36', 'git push origin tag v9', tagWord, 20, { extra: says('tag v9 message (email: ') });
     // PV37: a listed identity's address passes in an added line of .claude/hooks/policy.json, which
-    // declares it, and in no other file (PV28a is plain content).
-    const idLine = `{ "identities": [{ "name": "hooks-test", "email": "${OTHER}" }] }`;
+    // declares it, and in no other file (PV28a is plain content). The line is a whole privacy section:
+    // rule 20 scans the scratch repository, which is not the guard's, under that file's section alone.
+    const idLine = JSON.stringify({ privacy: { identities: [PV_ID, { name: 'hooks-test', email: OTHER }] } });
     pv('PV37a', PUSH, pvRepo('id-policy', [line('.claude/hooks/policy.json', idLine)]), 'allow', { policy: ids });
     pv('PV37b', PUSH, pvRepo('id-policy-other', [line('.claude/policy.json', idLine)]), 20,
       { policy: ids, extra: says('.claude/policy.json:1 (email: ') });
@@ -1104,17 +1105,21 @@ for (const [n, command, agent, cwd, want] of GP) {
         r.err.includes('privacy-scan: a privacy-never.txt line of this clone is shorter than 3 characters and is skipped')) || `exit ${r.code}, ${r.out} ${r.err}`;
     });
 
-    // PV48: a push in another repository than the guard's own is scanned with both policies: allow
-    // and identities the union of the lists the other file sets, that file malformed a refusal
-    // naming it. The guard runs from a copy of the hooks in a scratch workspace (its own policy.json,
-    // no HOOK_POLICY_FILE), so the workspace is the repository holding .claude/hooks/; the other
-    // repositories here sit inside it and are excluded there, as a workspace ignores the repos inside it.
+    // PV48: a push in another repository than the guard's own that holds a policy file is scanned
+    // under that file's privacy section alone (the base defaults with the keys it sets), that file
+    // malformed a refusal naming it; nothing of the workspace's lists reaches it. The guard runs from
+    // a copy of the hooks in a scratch workspace (its own policy.json, no HOOK_POLICY_FILE), so the
+    // workspace is the repository holding .claude/hooks/; the other repositories here sit inside it
+    // and are excluded there, as a workspace ignores the repos inside it. The workspace's allow is one
+    // literal, WS_LIT, used by no other case.
     const ws = pvRepo('ws');
     const wsHooks = path.join(ws.dir, '.claude', 'hooks');
     fs.mkdirSync(wsHooks, { recursive: true });
     for (const f of ['git-guard.js', 'shell-parse.js', 'policy.js', 'privacy-scan.js']) fs.copyFileSync(path.join(HOOKS, f), path.join(wsHooks, f));
-    fs.writeFileSync(path.join(wsHooks, 'policy.json'), JSON.stringify(Object.assign({}, HATCHERY_POLICY, { privacy: { allow: [], identities: [PV_ID] } })));
-    fs.appendFileSync(path.join(ws.dir, '.git', 'info', 'exclude'), '.claude/\nallow/\nnone/\nbad/\nids/\nids-other/\nhit/\nextra/\nsubkey/\nsubish/\nno-privacy/\nempty-privacy/\n');
+    const WS_LIT = `${'work' + 'bench'}${AT}corp.internal`;
+    fs.writeFileSync(path.join(wsHooks, 'policy.json'), JSON.stringify(Object.assign({}, HATCHERY_POLICY, { privacy: { allow: [WS_LIT], identities: [PV_ID] } })));
+    fs.appendFileSync(path.join(ws.dir, '.git', 'info', 'exclude'), '.claude/\nallow/\nnone/\nbad/\nids/\nids-other/\nhit/\nextra/\nsubkey/\nsubish/\nno-privacy/\nempty-privacy/\n' +
+      'ids-only/\nlit-none/\nids-omit/\nallow-only/\n');
     const OTHER2 = `${SEG}2${AT}corp.internal`;
     const nestedPolicy = (privacy) => `${JSON.stringify({ privacy }, null, 2)}\n`;
     // A nested repository with a bare origin; base: files in its pushed base commit; commits: outgoing.
@@ -1144,12 +1149,23 @@ for (const [n, command, agent, cwd, want] of GP) {
     nested('subkey', { [POLICY_REL]: nestedPolicy({ allow: [OTHER], futureSub: true }) }, [line('a.txt', `mail ${OTHER}`)]);
     // A policy file in a subdirectory of another repository, not at its top-level.
     nested('subish', { [`deep/${POLICY_REL}`]: nestedPolicy({ allow: [OTHER] }) }, [line('a.txt', `mail ${OTHER}`)]);
-    // No privacy key, and an empty privacy section: no list is set, so nothing is unioned (never the
-    // default allow ["user"]); the workspace's allow is empty, so a user path is a hit. The segment is
+    // No privacy key, and an empty privacy section: the base defaults, as a session there loads them,
+    // so the default allow ["user"] lifts a user path the workspace's list does not. The segment is
     // built at run time: a project whose own allow drops "user" would refuse a literal one here.
     const userPath = line('a.txt', `path /home/${'us' + 'er'}/y`);
     nested('no-privacy', { [POLICY_REL]: '{}\n' }, [userPath]);
     nested('empty-privacy', { [POLICY_REL]: nestedPolicy({}) }, [userPath]);
+    // The workspace's lists lift nothing in another repository with a policy file: its literal is a hit
+    // under a file that sets identities only (allow the default), and passes where no file is (the
+    // limit: the guard's section). Identities by that file alone: one omitting the workspace's
+    // identity refuses a commit by it; a file that sets allow only has the identity class off.
+    const litLine = line('a.txt', `mail ${WS_LIT}`);
+    nested('ids-only', { [POLICY_REL]: nestedPolicy({ identities: [PV_ID] }) }, [litLine]);
+    nested('lit-none', {}, [litLine]);
+    nested('ids-omit', { [POLICY_REL]: nestedPolicy({ identities: [{ name: 'nested-id', email: `nested${AT}example.invalid` }] }) },
+      [line('a.txt', 'nothing personal')]);
+    nested('allow-only', { [POLICY_REL]: nestedPolicy({ allow: [OTHER] }) },
+      [{ msg: 'change', who: { name: 'someone-else', email: `who${AT}example.invalid` }, files: { 'a.txt': 'nothing personal\n' } }]);
     pvCommit(ws.dir, line('a.txt', `mail ${OTHER}`));
     const inWs = { dir: ws.dir };
     const wsCase = (id, command, expect, label, extra) => pv(id, command, inWs, expect, { hooks: wsHooks, label, extra });
@@ -1175,26 +1191,40 @@ for (const [n, command, agent, cwd, want] of GP) {
     fs.writeFileSync(path.join(wt, '.claude', 'hooks', 'policy.json'),
       JSON.stringify(Object.assign({}, HATCHERY_POLICY, { privacy: { allow: [OTHER], identities: [PV_ID] } })));
     own('PV48l', 'git push origin wt', 'worktree of the workspace, its policy edited', wt);
-    // The hit advice names the other repository's file whose privacy section was unioned, and only then.
+    // The hit advice names the other repository's file whose privacy section alone was read, and only then.
     const sep = path.sep;
-    const UNIONED = 'privacy section and ';
+    const ALONE = 'privacy section alone, as a session in that repository scans';
     const both = (...checks) => (d) => { for (const c of checks) { const e = c(d); if (e !== true) return e; } return true; };
-    wsCase('PV48m', 'git -C hit push origin main', 20, 'nested hit names the unioned file',
-      says('a.txt:1 (email: ', UNIONED, `hit${sep}.claude${sep}hooks${sep}policy.json's, unioned`));
-    wsCase('PV48m2', PUSH, 20, 'workspace hit, nothing unioned', both(says('a.txt:1 (email: '), lacks(UNIONED)));
+    wsCase('PV48m', 'git -C hit push origin main', 20, 'nested hit names the file read alone',
+      says('a.txt:1 (email: ', ALONE, `hit${sep}.claude${sep}hooks${sep}policy.json's privacy section alone`,
+        `not this repository's: a lift for these commits goes in `, 'run inside that repository reads the same section.'));
+    wsCase('PV48m2', PUSH, 20, 'workspace hit, no other file read', both(says('a.txt:1 (email: '), lacks(ALONE)));
     wsCase('PV48n', 'git -C extra push origin main', 'allow', 'nested policy: unknown top-level key, valid privacy');
     wsCase('PV48o', 'git -C subkey push origin main', 20, 'nested policy: unknown key inside privacy',
       says('pushed repository\'s own policy', `subkey${sep}.claude${sep}hooks${sep}policy.json`, 'unknown key privacy.futureSub'));
-    // A repository-locating prefix: GIT_DIR as --git-dir does; GIT_COMMON_DIR, which the scan's git is
-    // not given, keeps the workspace's section (fail safe).
+    // A repository-locating prefix: GIT_DIR as --git-dir does. A variable the scan's git is not given
+    // (GIT_COMMON_DIR, GIT_INDEX_FILE, the rest of REPO_LOCATE) keeps the workspace's section on a push
+    // of the workspace itself, and refuses a push of another repository (fail closed: its own policy
+    // cannot be established), so it never carries the workspace's lists onto that push.
+    const LOCATING = says('could not read what this push sends', 'repository-locating variable', 'git -C <its top-level>');
     own('PV48p', 'GIT_DIR=../.git git push origin main', 'workspace commits by GIT_DIR, from the nested repo', path.join(ws.dir, 'allow'));
-    own('PV48q', `GIT_COMMON_DIR=${fwd(ws.dir)}/.git git -C allow push origin main`, 'GIT_COMMON_DIR prefix, nested -C');
-    // The other repository's work tree given by --work-tree as a subdirectory holding a policy file:
-    // not that repository's top-level, so its section is not read.
-    wsCase('PV48s', 'git -C subish --work-tree=deep push origin main', 20, 'policy in a --work-tree subdirectory',
-      both(says('a.txt:1 (email: '), lacks(UNIONED)));
-    wsCase('PV48t', 'git -C no-privacy push origin main', 20, 'other policy without a privacy key', says('a.txt:1 (home: '));
-    wsCase('PV48u', 'git -C empty-privacy push origin main', 20, 'other policy with an empty privacy section', says('a.txt:1 (home: '));
+    wsCase('PV48q', `GIT_COMMON_DIR=${fwd(ws.dir)}/.git git -C allow push origin main`, 20, 'GIT_COMMON_DIR prefix, nested -C', LOCATING);
+    wsCase('PV48z', 'GIT_INDEX_FILE=ids-only/.git/index git -C ids-only push origin main', 20, 'GIT_INDEX_FILE prefix, nested policy file', LOCATING);
+    own('PV48z2', 'GIT_INDEX_FILE=.git/index git push origin main', 'GIT_INDEX_FILE prefix, the workspace itself');
+    // The other repository's work tree given by --work-tree as a subdirectory holding a policy file, or
+    // as its parent: not that repository's top-level, so its own policy cannot be established and the
+    // push is refused rather than scanned under the workspace's section.
+    const NOT_OWN = says('could not read what this push sends', 'own top-level', 'no --work-tree');
+    wsCase('PV48s', 'git -C subish --work-tree=deep push origin main', 20, 'policy in a --work-tree subdirectory', NOT_OWN);
+    wsCase('PV48s2', 'git -C ids-only --work-tree=.. push origin main', 20, 'nested policy file, --work-tree its parent', NOT_OWN);
+    wsCase('PV48t', 'git -C no-privacy push origin main', 'allow', 'other policy without a privacy key');
+    wsCase('PV48u', 'git -C empty-privacy push origin main', 'allow', 'other policy with an empty privacy section');
+    wsCase('PV48w', 'git -C ids-only push origin main', 20, 'nested policy sets identities only, the workspace literal',
+      says('a.txt:1 (email: ', ALONE));
+    wsCase('PV48w2', 'git -C lit-none push origin main', 'allow', 'nested repository without a policy, the workspace literal');
+    wsCase('PV48x', 'git -C ids-omit push origin main', 20, 'nested identities omit the workspace identity',
+      says('author (identity: '));
+    wsCase('PV48y', 'git -C allow-only push origin main', 'allow', 'nested policy sets allow only, an author in neither list');
     // A repository variable set some way the reader does not follow refuses the push.
     wsCase('PV48v', `set -a; GIT_COMMON_DIR=${fwd(ws.dir)}/.git; git -C allow push origin main`, 20, 'GIT_COMMON_DIR under set -a',
       says('could not read what this push sends', 'another repository variable'));
@@ -1229,7 +1259,7 @@ for (const [n, command, agent, cwd, want] of GP) {
       fs.mkdirSync(uncHome, { recursive: true });
       fs.writeFileSync(path.join(uncHome, '.gitconfig'), '[safe]\n\tdirectory = *\n');
       pv('PV48r', 'git push origin wtu', { dir: wtu }, 20,
-        { hooks: wsHooks, home: uncHome, label: 'worktree with a UNC gitdir, its policy edited', extra: both(says('a.txt:1 (email: '), lacks(UNIONED)) });
+        { hooks: wsHooks, home: uncHome, label: 'worktree with a UNC gitdir, its policy edited', extra: both(says('a.txt:1 (email: '), lacks(ALONE)) });
     }
   }
 }
