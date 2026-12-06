@@ -267,5 +267,15 @@ Decisions so far:
   the three commit-message lines a sibling reads, what is listed being the owner's action; the
   template is pushed from a session started in its own clone until two deferred changes are
   built. The edits and the three contracts in [the sibling](0031-template-edits.md). Supersedes
-  in part 0002, 0016, 0017, 0019, 0026, 0028 and 0029; amends 0018.
+  in part 0002, 0016, 0017, 0019, 0026, 0028 and 0029; amends 0018. Superseded in part by 0034
+  (where the base is pushed from).
   [no-check: the skill, the check and the reference entry exist once the ADR is built]
+- [0034 The base is pushed from its workshop's sessions](0034-push-from-the-workshop.md): the two
+  changes ADR 0031 deferred are built (rule 20 scans a nested repository under its own privacy
+  section alone; the pusher follows another repository by its own rules), so the base is pushed
+  by a fresh pusher from a session rooted in its workshop, under the base's own check list, scan
+  and policy, and no session is started in its clone; the guard and the pusher's section that
+  judge the push are the workshop's installed copies, one update behind; a hook change is public
+  before its first live run; a lift for such a push is an entry in the base's own policy file;
+  the reviewer still reads every commit for names. Supersedes in part 0031. (0032 and 0033 are a
+  workshop's numbers.)

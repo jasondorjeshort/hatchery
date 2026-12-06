@@ -37,8 +37,8 @@ decision is ADR 0031; the procedure is the `workshop` skill.
   and what it reads back (the landing, decline and `Base-idea:` lines on the base's `main`) are as
   before.
 - A change to the base is built under `hatchery/`, committed there, reviewed with the workshop's own
-  commit and pushed from the base's clone; the workshop then updates from the base like any project
-  (`workshop` skill, `change.md`).
+  commit and pushed by a fresh pusher from the workshop's session (ADR 0034); the workshop then
+  updates from the base like any project (`workshop` skill, `change.md`).
 
 ## Gotchas
 
