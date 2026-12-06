@@ -139,8 +139,8 @@ workshop's records (someone outside asks to contribute and the shipped skill doe
 
 Predictions (the trigger scan reads these; superseding this ADR records each outcome first):
 - Prediction, check by 2027-06-05: no commit on `main` after the one that lands this record
-  carries a workshop's repository name, or a sibling's name outside the name token of a trailer
-  line matching in full one of the three grammars of `Carry-back: `, `Carry-back declined: ` or
+  carries a workshop's repository name, or a sibling's name outside the name token of a line of
+  the commit message matching in full one of the three grammars of `Carry-back: `, `Carry-back declined: ` or
   `Base-idea: ` (edits record, section 4).
 - Prediction, check by 2027-03-05: the two deferred changes to the pusher and to rule 20 are
   built, and the template is pushed from workshop sessions.

@@ -172,19 +172,22 @@ written before changes meaning, and a clone without the file scans as it did.
   comments, a leading byte-order mark dropped, absent is empty, unreadable is exit 2 with
   `privacy-scan: cannot read <git-common-dir>/privacy-never.txt (<code>)`.
 - Which repository: the one whose commits or working text the scan reads, whichever session
-  starts it. A push of a nested clone started from an outer session (guard rule 20) reads the
-  nested clone's file, never the outer one's. With `--text` outside any repository there is no file.
+  starts it; for `--text`, the repository at the working directory. A push of a nested clone
+  started from an outer session (guard rule 20) reads the nested clone's file, never the outer one's. With `--text` outside any repository there is no file.
 - Effect: each line joins the literals of class `word` after the machine's list, with the same
   matching (whole word, any case), the same skip and notice under three characters (the notice
   names `a privacy-never.txt line of this clone`), the same lifts.
 - The one difference from the machine's list: the exemption lifts a literal from this clone's file
-  only for the repository-name token, and only on a line in the commit message's trailer block that
-  matches one of the three promised grammars in full, anchored: `^Carry-back: (\S+) carry-back/\S+
-  at [0-9a-f]{40}$`, `^Carry-back declined: (\S+) ` (the name token only; the rest of the line,
-  the reason, stays scanned), `^Base-idea: (\S+) docs/ideas/\S+$`. These are the lines ADRs 0019
-  and 0028 promise to siblings, and each carries a sibling's repository name.
-- The slug, the decline reason, the subject line (even one starting `Carry-back: `) and every
-  file's text stay scanned; a literal of the machine's list is never lifted.
+  only for the repository-name token, and only on a line of the commit message, any line, subject
+  included, that matches one of the three promised grammars in full, anchored: `^Carry-back: (\S+)
+  carry-back/\S+ at [0-9a-f]{40}$`, `^Carry-back declined: (\S+) carry-back/\S+ at [0-9a-f]{40}: `
+  (the name token only; the rest of the line, the reason, stays scanned), `^Base-idea: (\S+) docs/ideas/\S+$`. These are the lines
+  ADRs 0019 and 0028 promise to siblings, and each carries a sibling's repository name. The shipped
+  skills write them in the body (a landing, `Base-idea:`) and as the subject (a decline), and
+  siblings read them anywhere in the message, so no trailer-block placement is required.
+- The slug, the decline reason, every other line of the message (a send commit's subject
+  `Carry-back: <what changed>` included, which is not the landing grammar) and every file's text
+  stay scanned; a literal of the machine's list is never lifted.
 - The owner accepted sibling repository names appearing on those lines in the public template's
   history (owner, 2026-12-05), since the names are already public there. An opaque-ID format was
   considered and declined: it is an incompatible change to the line format ADRs 0019 and 0028
@@ -195,9 +198,12 @@ written before changes meaning, and a clone without the file scans as it did.
   whose added text carries a listed literal is refused with class `word`; the same commit with no
   file passes; a linked worktree of that repository is refused by the same file; a commit message
   line `Base-idea: <literal> docs/ideas/x.md` (and each of the other two full grammars) passes,
-  the name token being exempt on a full-grammar trailer line; the same literal in the slug, the
-  decline reason or the subject still hits; a line with the prefix but not the full grammar still
-  hits; an unreadable file exits 2; a nested clone pushed from an outer scratch session is judged
-  by its own file.
+  the name token being exempt on a full-grammar line anywhere in the message, the body and the
+  subject included; a real-shape landing (the `Carry-back:` line in the body paragraph, a blank
+  line, then trailers) passes; a real-shape decline subject passes for the name token, while the
+  literal in its reason still hits; the same literal in the slug, or in a send commit's subject
+  `Carry-back: <what changed>`, still hits; a line with the prefix but not the full grammar, in the
+  body or elsewhere, still hits; an unreadable file exits 2; a nested clone pushed from an outer
+  scratch session is judged by its own file.
 - Surfaces (ADR 0013): one row in the table of `0018-privacy-scan.md` beside the machine list's
   row, "the never file of a clone", carried by the owner's file, read by the scan. Additive.

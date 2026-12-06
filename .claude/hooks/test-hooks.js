@@ -1042,6 +1042,63 @@ for (const [n, command, agent, cwd, want] of GP) {
     pv('PV47c', 'git push origin v2', ghTag, 20, { extra: says('tag v2 tagger (identity: ') });
     pv('PV47d', PUSH, pvRepo('gh-text', [{ msg: `change\n\nmerged by ${GH.email}`, files: { 'a.txt': `committer ${GH.email}\n` } }]), 'allow');
 
+    // PV49: the never file of a clone (ADR 0031 section 4): privacy-never.txt in the git common dir of
+    // the repository scanned adds word literals; its literals alone pass on the name token of a
+    // full-grammar Carry-back:, Carry-back declined: or Base-idea: line, any line of the commit
+    // message, the subject included.
+    const CLONE_LIT = 'Quor' + 'vane';
+    const NEVER_FILE = 'privacy-never.txt';
+    const cloneNever = (repo, text) => { fs.writeFileSync(path.join(repo.dir, '.git', NEVER_FILE), text); return repo; };
+    const neverRepo = (name, commits) => cloneNever(pvRepo(`never-${name}`, commits), `# this clone\n${CLONE_LIT.toLowerCase()}\n`);
+    const SHA40 = '0123456789abcdef'.repeat(3).slice(0, 40);
+    const msgWith = (l) => ({ msg: `change\n\n${l}\n${COAUTH}` });
+    pv('PV49a', PUSH, neverRepo('added', [line('a.txt', `met ${CLONE_LIT} today`)]), 20, { extra: says(`a.txt:1 (word: ${CLONE_LIT})`) });
+    pv('PV49b', PUSH, pvRepo('never-none', [line('a.txt', `met ${CLONE_LIT} today`)]), 'allow', { label: 'no never file' });
+    const neverMain = neverRepo('wt-main');
+    const neverWt = path.join(scratch, 'pv-never-wt');
+    must(neverMain.dir, ['worktree', 'add', '-q', '-b', 'wtb', neverWt]);
+    pvCommit(neverWt, line('a.txt', `met ${CLONE_LIT} today`));
+    pv('PV49c', 'git push origin wtb', { dir: neverWt }, 20, { label: 'linked worktree', extra: says(`a.txt:1 (word: ${CLONE_LIT})`) });
+    pv('PV49d', PUSH, neverRepo('base-idea', [msgWith(`Base-idea: ${CLONE_LIT} docs/ideas/x.md`)]), 'allow');
+    pv('PV49e', PUSH, neverRepo('landing', [msgWith(`Carry-back: ${CLONE_LIT} carry-back/fix at ${SHA40}`)]), 'allow');
+    pv('PV49f', PUSH, neverRepo('decline', [msgWith(`Carry-back declined: ${CLONE_LIT} carry-back/fix at ${SHA40}: not needed`)]), 'allow');
+    const oneWord = (m) => says('1 hit: ', `message (word: ${m})`);
+    pv('PV49g', PUSH, neverRepo('slug', [msgWith(`Carry-back: ${CLONE_LIT} carry-back/${CLONE_LIT.toLowerCase()}-fix at ${SHA40}`)]), 20,
+      { extra: oneWord(CLONE_LIT.toLowerCase()) });
+    pv('PV49h', PUSH, neverRepo('reason', [msgWith(`Carry-back declined: ${CLONE_LIT} carry-back/fix at ${SHA40}: ${CLONE_LIT} asked`)]), 20,
+      { extra: oneWord(CLONE_LIT) });
+    // A send commit's subject, `Carry-back: <what changed>`, is not the landing grammar.
+    pv('PV49i', PUSH, neverRepo('subject', [{ msg: `Carry-back: ${CLONE_LIT} tightens the scan` }]), 20, { extra: oneWord(CLONE_LIT) });
+    pv('PV49j', PUSH, neverRepo('partial', [msgWith(`Base-idea: ${CLONE_LIT} docs/other/x.md`)]), 20, { extra: oneWord(CLONE_LIT) });
+    pv('PV49k', PUSH, neverRepo('short-sha', [msgWith(`Carry-back: ${CLONE_LIT} carry-back/fix at abc123`)]), 20, { extra: oneWord(CLONE_LIT) });
+    pv('PV49l', PUSH, neverRepo('body', [{ msg: `Base ideas filed\n\nBase-idea: ${CLONE_LIT} docs/ideas/x.md\n\n${COAUTH}` }]), 'allow');
+    // The shapes the carry-back skill writes: the landing line in the body paragraph above the
+    // trailers; the decline as the whole subject, its reason still scanned; a prefix-only body line hits.
+    pv('PV49s', PUSH, neverRepo('landing-real', [{ msg: `Tighten the scan\n\nWhy it changed.\nCarry-back: ${CLONE_LIT} carry-back/fix at ${SHA40}\n\n${COAUTH}` }]), 'allow');
+    pv('PV49t', PUSH, neverRepo('decline-real', [{ msg: `Carry-back declined: ${CLONE_LIT} carry-back/fix at ${SHA40}: not needed` }]), 'allow');
+    pv('PV49u', PUSH, neverRepo('decline-reason', [{ msg: `Carry-back declined: ${CLONE_LIT} carry-back/fix at ${SHA40}: ${CLONE_LIT} asked` }]), 20,
+      { extra: oneWord(CLONE_LIT) });
+    pv('PV49w', PUSH, neverRepo('decline-prefix', [{ msg: `Carry-back declined: ${CLONE_LIT} is a project we no longer track` }]), 20,
+      { extra: oneWord(CLONE_LIT) });
+    pv('PV49v', PUSH, neverRepo('prefix-body', [{ msg: `Tighten the scan\n\nCarry-back: ${CLONE_LIT} carry-back/fix\n\n${COAUTH}` }]), 20, { extra: oneWord(CLONE_LIT) });
+    // A literal of the machine's list (here ~/.claude/privacy-never.txt) is never lifted.
+    pv('PV49m', PUSH, pvRepo('never-machine', [msgWith('Base-idea: zorblax docs/ideas/x.md')]), 20, { home: never, extra: oneWord('zorblax') });
+    const neverBroken = pvRepo('never-broken');
+    fs.mkdirSync(path.join(neverBroken.dir, '.git', NEVER_FILE));
+    pv('PV49n', PUSH, neverBroken, 20, { extra: says('could not read what this push sends', NEVER_FILE) });
+    cliCase('PV49o', 'CLI, the clone never file unreadable: exit 2 and the cannot line', () => {
+      const cd = must(neverBroken.dir, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
+      const r = cli(neverBroken, []);
+      return (r.code === 2 && r.err.includes(`privacy-scan: cannot read ${cd}/${NEVER_FILE} (EISDIR)`)) || `exit ${r.code}, ${r.err}`;
+    });
+    const neverText = cloneNever(pvRepo('never-text'), `${CLONE_LIT}\nab\n`);
+    fs.writeFileSync(path.join(neverText.dir, 'n.txt'), `met ${CLONE_LIT}\n`);
+    cliCase('PV49p', 'CLI --text in a clone with a never file: the word hit, the short line notice', () => {
+      const r = cli(neverText, ['--text', 'n.txt']);
+      return (r.code === 1 && r.out.includes(`HIT word n.txt:1: ${CLONE_LIT}`) &&
+        r.err.includes('privacy-scan: a privacy-never.txt line of this clone is shorter than 3 characters and is skipped')) || `exit ${r.code}, ${r.out} ${r.err}`;
+    });
+
     // PV48: a push in another repository than the guard's own is scanned with both policies: allow
     // and identities the union of the lists the other file sets, that file malformed a refusal
     // naming it. The guard runs from a copy of the hooks in a scratch workspace (its own policy.json,
@@ -1136,6 +1193,15 @@ for (const [n, command, agent, cwd, want] of GP) {
     // A repository variable set some way the reader does not follow refuses the push.
     wsCase('PV48v', `set -a; GIT_COMMON_DIR=${fwd(ws.dir)}/.git; git -C allow push origin main`, 20, 'GIT_COMMON_DIR under set -a',
       says('could not read what this push sends', 'another repository variable'));
+    // PV49q-r: a nested clone pushed from the workspace is judged by its own never file, never the
+    // workspace's.
+    fs.appendFileSync(path.join(ws.dir, '.git', 'info', 'exclude'), 'never-own/\nnever-outer/\n');
+    const OUTER_LIT = 'Plim' + 'vex';
+    cloneNever(nested('never-own', {}, [line('a.txt', `met ${CLONE_LIT}`)]), `${CLONE_LIT}\n`);
+    nested('never-outer', {}, [line('a.txt', `met ${OUTER_LIT}`)]);
+    fs.writeFileSync(path.join(ws.dir, '.git', NEVER_FILE), `${OUTER_LIT}\n`);
+    wsCase('PV49q', 'git -C never-own push origin main', 20, 'nested clone with its own never file', says(`a.txt:1 (word: ${CLONE_LIT})`));
+    wsCase('PV49r', 'git -C never-outer push origin main', 'allow', 'nested clone, the literal only in the workspace never file');
     // PV48r: a worktree of the workspace whose .git file names its gitdir through the UNC admin share
     // (//localhost/<d>$/...) is still the workspace: directories compare by dev and inode, not by
     // path. Windows only, where the share answers; git accepts the share's path only with
