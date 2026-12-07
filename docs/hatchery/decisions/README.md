@@ -127,7 +127,8 @@ Decisions so far:
   rewrite and the repository's visibility are the owner's separate steps. Contract, harness group,
   briefs and migration in [the sibling](0018-privacy-scan.md). Amends 0006 (key table);
   adds rows to 0013. Amended by 0019 (the PR trigger fired); superseded in part by 0020
-  (the trailer, the noreply recommendation) and by 0021 (item 4's identity rules; item 6's pusher).
+  (the trailer, the noreply recommendation), by 0021 (item 4's identity rules; item 6's pusher)
+  and by 0035 (item 5's shared line: a push may share its line with read-only git).
   Amended by 0031 (a never file per clone, read beside the machine's list).
   [no-check: the script exists once the ADR is implemented]
 - [0019 The carry-back channel](0019-carry-back-channel.md): a sibling sends a base
@@ -279,3 +280,17 @@ Decisions so far:
   before its first live run; a lift for such a push is an entry in the base's own policy file;
   the reviewer still reads every commit for names. Supersedes in part 0031. (0032 and 0033 are a
   workshop's numbers.)
+- [0035 The git-guard refuses what runs git, not what resembles it](0035-guard-refuses-what-runs-git.md):
+  rule 19 judges an expansion in command position by four tests that can only refuse (text git
+  hands to a shell; a variable the line sets from text that names git; an expansion standing
+  alone; the command read as if the word were git, put to every other rule), with the PowerShell
+  call operator read and a printed variable not judged; rule 20 counts git words, not readings,
+  and refuses a shared line only when its company can change what the push sends (a closed
+  read-only list and option test; a deletion push is not put to it); the scan's error path gets
+  its own prefix; each deny is appended to a log on the machine with a reader in the guard. Two
+  spellings allowed before are closed (git behind a wrapper option's value, git in a called
+  group); four forms pass by design, each named with its measured cost. Deferred: the scan half
+  of the same proposal, which waits for the owner, and git the guard does not read (`bisect
+  run`, `submodule foreach`, the dashed form, a line that never spells git). The tests, the
+  refusals, the log and the cases in [the sibling](0035-guard-tests.md). Supersedes in part 0018
+  (item 5's shared-line sentence).
