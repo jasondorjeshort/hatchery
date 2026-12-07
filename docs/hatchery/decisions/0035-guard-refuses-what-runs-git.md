@@ -51,52 +51,65 @@ state the guard reads before the line runs).
 
 Rule numbers and prefixes stay, one prefix added (item 4). Sibling sections 1 to 5 match the items.
 
-1. **Rule 19, an expansion in command position.** The gate stays: the line names git. The
-   command word is found past assignments, prefix words and wrappers with their options; a
-   wrapper option that may take a value is read both ways; in PowerShell a call operator (`&`,
-   `.`) marks the word, and a parenthesised group after one is that call's command word. A
-   PowerShell expansion that starts a statement with no call operator is not judged: it is
-   printed, or its method is called, and no command it names is run; one that opens an argument
-   group takes test (b) only. The word is refused only when one of four tests says so, in
-   order: (a) git itself hands the text to a shell; (b) the line sets the variable, by
-   assignment or copy, from written-out text that names git, or the group looks git up; (c) the
+1. **Rule 19, an expansion in command position.** The gate stays: the line names git. The command
+   word is found past assignments, prefix words and wrappers with their options; a wrapper option
+   that may take a value is read both ways; in PowerShell a call operator (`&`, `.`) marks the word,
+   and a parenthesised group after one is that call's command word. A PowerShell expansion that
+   starts a statement with no call operator is not judged: it is printed, or its method is called,
+   and no command it names is run (a method that runs text is a script-block maker, item 2); one
+   that opens an argument group takes test (b) only, and the command that opens a statement
+   keyword's own parenthesis is not judged. The word is refused only when one of four tests says so,
+   in order: (a) git itself hands the text to a shell; (b) the line sets the variable, by assignment
+   or copy, from written-out text that names git, or the group or a substitution in the word looks
+   git up or writes it (`$(echo git)`, whose output is git; git's own output is not text); (c) the
    expansion is the whole of one of the line's own commands; (d) read with `git` in the word's
-   place, by the same `invocations` and every rule but 19 and 20, the command would be refused
-   or its subcommand is in `DESTRUCTIVE`. Otherwise the command is not git to the guard. Four
-   forms pass by design and are named with their measured cost (sibling 1.6).
-2. **Held text.** Unchanged: a runner on the line makes its quoted text commands, with no
-   exemption. One widening: the script-block makers count as a runner wherever they stand in
-   their command.
+   place, by the same `invocations` and every rule but 19 and 20, the command would be refused or
+   its subcommand is in `DESTRUCTIVE`; or, read as a shell, its own arguments, read exactly as a
+   literal `bash -c`'s text is (every rule but 20, rule 19 and the depth limit included), would be
+   refused or hold a push. Otherwise the command is not git to the guard. Four forms pass by design
+   and are named with their measured cost (sibling 1.6).
+2. **Held text.** Unchanged: a runner on the line makes its quoted text commands, with no exemption.
+   One widening: the script-block makers, and the methods that run text (`.NewScriptBlock`,
+   `.ExpandString`), count as a runner wherever they stand in their command; and a runner that joins
+   its arguments (`eval`, `cmd`) has them read joined, as the one line it runs (`eval "git reset"
+   --hard`).
 3. **Rule 20, the shared line.** Git words are counted, not readings. A push is refused for its
-   company only when another git word on the line is not read-only, by a closed list of
-   subcommands and a closed test of the options, config and variables that make one of them run
-   a program or write a file, or when the line holds a counted expansion (item 1). A push that
-   sends no commit is not put to the test. A push on a line of its own always passes it, and the
-   agreement's sentence and the `commit` skill's keep saying so.
+   company only when another git word on the line is not read-only, by a closed list of subcommands
+   and a closed test of the options, config, variables, output redirections and pipes into a runner
+   that make one of them run a program or write a file, or when the line holds a counted expansion
+   (item 1). Two git words are two commands even when their text is the same. A push that sends no
+   commit is not put to the test. A push on a line of its own always passes it, and the agreement's
+   sentence and the `commit` skill's keep saying so.
 4. **Rule 20's error path** has its own prefix, `cannot scan the outgoing commits`.
-5. **A deny log.** Each deny of the guard, and each run of the scan's CLI that ends in hits or
-   an error, appends one line to `<home>/.claude/git-guard-denials.jsonl` (or the file
-   `HOOK_DENY_LOG` names); `node .claude/hooks/git-guard.js --denials` reads it. Never a match,
-   never a path, never a changed decision when the write fails. A diagnostic, not promised.
+5. **A deny log.** Each deny of the guard appends one line to
+   `<home>/.claude/git-guard-denials.jsonl` (or the file `HOOK_DENY_LOG` names): the rule, the test,
+   the subcommand when it is a known one, the caller and dialect, and a hash of the line, so repeats
+   can be counted (sibling 5 lists the fields); `node .claude/hooks/git-guard.js --denials` reads
+   it. Never the command's text, never a match, never a path, never a changed decision when the
+   write fails. A diagnostic, not promised. The scan's CLI gets its line with the scan half
+   (Deferred).
 6. **Closed with item 1**, both allowed before: git in a variable behind a wrapper option's
    value (`sudo -u x $G`); git named or looked up in a called group (`& ('git')`, `& (gcm git)`).
-7. **The build.** The tester writes the sibling's section 6 into the harness first; then one
-   coder pass on `git-guard.js` and `shell-parse.js`, with the line of item 5 in
-   `privacy-scan.js`, and the rewritten rows of the two specs in the same commit. The patched
-   copy that measured this is evidence, not the implementation.
+7. **The build.** The tester writes the sibling's case list into the harness first (now the
+   group `GV`, to which sibling section 6 points); then one coder pass on `git-guard.js` and
+   `shell-parse.js`, and the rewritten rows of the two specs in the same commit. The patched copy
+   that measured this is evidence, not the implementation.
 
-Out of scope: rules 1 to 18; rule 19's branch for an unseen argument on git written by name; the
-policy schema. No promised surface changes incompatibly (deny wording and harness ids are not
-promised, ADR 0013); what a project does at its update is the sibling's section 7.
+Out of scope: rules 1 to 18, except one fix the build's review found live in rules 1, 2, 5 and 16 (a
+long option abbreviated to one letter, `--h`, `--f`, `--m`, now reads as every guarded option it
+starts, as git reads it); rule 19's branch for an unseen argument on git written by name; the policy
+schema. No promised surface changes incompatibly (deny wording and harness ids are not promised, ADR
+0013); what a project does at its update is the sibling's section 7.
 
 Deferred, each with what revives it:
 
-- The scan half of the proposal: the email shape, whole-match lift keys, a list of generic
-  account names, a `--message` mode for the scan's CLI, one host pattern, and the identity fields
-  where no identity is listed. Four of these drop a refusal of something that may be personal,
-  so they wait for the owner's answers: a login on an IP literal; a hand-named machine in lower
-  case or in three parts; a third party as author where nobody is listed; the list of names.
-  They follow as an amendment to this record or a later one when the owner has answered.
+- The scan half of the proposal, with the scan CLI's line in the deny log (item 5): the email shape,
+  whole-match lift keys, a list of generic account names, a `--message` mode for the scan's CLI, one
+  host pattern, and the identity fields where no identity is listed. Four of these drop a refusal of
+  something that may be personal, so they wait for the owner's answers: a login on an IP literal; a
+  hand-named machine in lower case or in three parts; a third party as author where nobody is
+  listed; the list of names. They follow as an amendment to this record or a later one when the
+  owner has answered.
 - Git that the guard does not read, allowed before and after: text git runs for `bisect run`
   and `submodule foreach` (two of a family whose one read member is `rebase -x`); the dashed
   form `git-<subcommand>`; and a line that never spells git (`G=gi; ${G}t`), which the gate
@@ -120,16 +133,18 @@ Deferred, each with what revives it:
 ## Consequences
 
 - A rule 19 deny on a command word now names something the line shows: git text in the
-  variable, a guarded subcommand after it, or nothing after it at all. Test (d) has no list of
-  its own, so a rule added later, here or in a project's guard, is covered.
+  variable, a guarded subcommand after it, guarded git in its own quoted text, or nothing after it
+  at all. Test (d) has no list of its own, so a rule added later, here or in a project's guard,
+  is covered.
 - Costs. Four forms that were denied on a line naming git now pass (sibling 1.6); the same
   commands on a line without that word always passed, so the rule was a net and stays one. Two
   known false refusals remain (sibling 1.6, last paragraph). `eval $X; git push origin main`,
   which reached the scan before, is a shared line. A new git version can outdate the read-only
   list and its option test.
-- For the build's reviewer, read by no critic: the group of a PowerShell statement keyword is
-  not judged; test (c) is not asked of a called group nor of a wrapper option's second reading;
-  the third form that passes is stated and left open.
+- For the build's reviewer, read by no critic: the command that opens a PowerShell statement
+  keyword's own parenthesis is not judged (a group nested in it is); test (c) is not asked of a
+  called group nor of a wrapper option's second reading; the third form that passes is stated
+  and left open.
 - To maintain: the as-if reading as a second caller of `invocations` and of every rule's test;
   test (b)'s patterns in two dialects; the reader's marks; the read-only list; the log's reader.
 - Supersede at the third report from use, or when the reader gains structure for another reason.
@@ -137,8 +152,8 @@ Deferred, each with what revives it:
 Predictions (the trigger scan reads these; superseding this ADR records each outcome first; ADR
 0018's own stay on its lines).
 - Prediction, check when the build's commit is reviewed: no case of the guard groups that was
-  denied before the build is allowed after it, and every line of the sibling's section 6 gets
-  the verdict listed there.
+  denied before the build is allowed after it, and every case of the harness group `GV` gets
+  its verdict.
 - Prediction, check by 2027-03-07: on a machine in daily use, `git-guard.js --denials --days 30`
   counts fewer than 10 rule 19 denials whose test is `hidden`, `value`, `group`, `alone` or
   `as-if` (193 in the month of evidence).

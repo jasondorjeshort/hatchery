@@ -1,10 +1,8 @@
 # 0035, sibling: the guard's tests, refusals, deny log and cases
 
-[length: the tests and the exact cases one build pass needs, read start to finish]
-
 Companion to [ADR 0035](0035-guard-refuses-what-runs-git.md). Sections 1 to 5 are what a coder
-builds from; section 6 is the case list a tester writes into the harness before the hook changes;
-section 7 is what a project does at its update. Code is cited as `.claude/hooks/git-guard.js`
+builds from; section 6 points to the case list, the harness group `GV`; section 7 is what a
+project does at its update. Code is cited as `.claude/hooks/git-guard.js`
 stood at commit `00ac373`; where a number has moved, the function or constant name is the
 reference. Figures are from the record's evidence: one month of recorded denials, 193 of them
 rule 19 on an expansion in command position, each replayed through the hook and through a
@@ -35,6 +33,16 @@ gains four marks on a command:
   Any other group is read as one opaque word (its inner text is also read as commands, as `$(...)`
   is today), the mark keeps its text, and the words after the closing parenthesis, a glued
   `.Member` included, are the command's arguments.
+- `kw`: the command opens the parenthesis right after a statement keyword (`if`, `elseif`,
+  `while`, `until`, `for`, `foreach`, `switch`), or a parenthesis that opens right inside that
+  one (`if (($a) -and $b)`).
+
+On every command, in both dialects, the reader also keeps: the text of each `$(...)` or backtick
+substitution, per word, one inside a Bash `${...}` included (`${X:-$(cmd)}`, whose commands are
+listed too, since they run); whether an output redirection writes a file (any target but an fd, `-`,
+`/dev/null`, `$null` or `NUL`); and the command its output is piped into. A word with an escaped
+space or tab (`git\ reset`) is data, as a quoted string is, since a shell handed it reads it as a
+command line.
 
 ### 1.2 Which word is the command word
 
@@ -50,8 +58,10 @@ gains four marks on a command:
 3. The first word reached that is an expansion is the command word. A literal word reached first
    ends the matter: not judged.
 4. After a runner (`isRunner`, 128: `eval`, `bash -c`, `cmd /c`, `Start-Process`) the same
-   stepping finds the runner's command word. It takes test (b) only, since the runner's quoted
-   text is already read as commands (`commandsOf`, 772).
+   stepping finds the runner's command word. It takes test (b), since the runner's quoted text is
+   already read as commands (`commandsOf`, 772). After a runner that joins its arguments into the
+   line it runs (`eval`, `cmd`, `iex`, `Invoke-Expression`), the words after it are not quoted
+   text, so the word takes test (d) as well: `git status; eval $G reset --hard` is refused.
 
 ### 1.3 Not judged, and judged in part
 
@@ -60,13 +70,15 @@ exemption exactly as it stands today (a path whose last segment is a literal fil
 git, or is git with nothing after it that reads as git), so `$g.x`, `$g[0]` and `$g.Trim()` are
 command words; and a PowerShell expansion with neither `call` nor `mid`, which starts a statement.
 PowerShell prints such an expansion or calls its method and runs no command named by it (`$out`,
-`$r.Length`, `$list.Add($x)`; `$g push` is a parse error).
+`$r.Length`, `$list.Add($x)`; `$g push` is a parse error). A method that runs text is the
+exception, and is a script-block maker (section 2), so its text is read as commands.
 
 Judged in part: a PowerShell expansion with `mid` and no `call` (`cmd /c ($g) reset --hard`,
 `Start-Process -FilePath ($g)`, `iex ($g + " reset --hard")`, `Start-Process -Wait:($true) $g`).
-It is an argument of whatever its statement runs and takes test (b) only. Exception: when `head`
-is `if`, `elseif`, `while`, `until`, `for`, `foreach` or `switch`, the group is a condition or a
-loop header and is not judged (`foreach ($t in "git", "node") { Get-Command $t }` passes).
+It is an argument of whatever its statement runs and takes test (b) only. Exception: the command
+with `kw`, which opens the keyword's own parenthesis, is a condition or a loop header and is not
+judged (`foreach ($t in "git", "node") { Get-Command $t }` passes). A group nested inside it is
+judged as any `mid` word is (`$g = "git"; if (cmd /c ($g) reset --hard) { 1 }` is refused).
 
 ### 1.4 The tests, in order
 
@@ -89,8 +101,13 @@ that names git. Refused.
 - A command's output is not text (`M=$(git rev-parse HEAD)`, `$h = & git log -1`), except a
   lookup of git: `which`, `command -v`, `type -P`, `where`, `Get-Command` or `gcm` followed by
   git.
-- A `group` command word is refused when its text holds such a lookup, quotes text that names
-  git, or names a variable this test would refuse (`& (gcm git) status`, `& ($g + ".exe")`).
+- A `group` command word, or a command word holding a `$(...)` or backtick substitution, is
+  refused when that text holds such a lookup, writes git (a command in it has git as an argument,
+  not as its command word: `$(echo git)`, `& (Write-Output git)`), quotes text that names git, or
+  names a variable this test would refuse (`& (gcm git) status`, `& ($g + ".exe")`, `$(command -v
+  git) $S --force`, `` `which git` $S --hard ``). Git's own output still is not text: `& (git
+  rev-parse --show-toplevel)\tools\x.ps1` passes. A variable's value is read as before, so `C=$(echo
+  git reset); $C --hard` stays the third form of 1.6.
 
 Not read by (b): a variable that something other than an assignment writes (`read`, `printf -v`,
 `mapfile`, a command substitution), an assignment inside an expansion (`${N:=text}`), the
@@ -109,8 +126,21 @@ variables. Refused when a rule refuses a reading, or a reading's subcommand is i
 (93). A reading whose subcommand cannot be seen refuses nothing. A rule added later, in the base
 or in a project's own guard, is covered when it is in `RULES`.
 
-A runner's command word takes (b) only; a `mid` word takes (b) only; a word reached by a wrapper
-option's second reading takes (b) and (d).
+Then the command read as a shell, since the expansion may hold one (`$SHELL -c '...'`, `&
+$env:ComSpec /c "..."`): each of its own arguments that holds `git` or an expansion is read as a
+command line, in both dialects, exactly as a literal `bash -c`'s text is read. Its commands are put
+to every rule but 20, rule 19 included (an unseen subcommand or argument, and a command word that is
+an expansion, by these same tests, with the argument as part of the line test (b) reads); the text
+is one level of held text, so the depth limit counts it, and text past the last level is refused. A
+push in it is refused as well, since rule 20 cannot scan through a shell it cannot see. So `$SHELL
+-c 'git push --force origin main'`, `$(which bash) -c 'git reset --hard'`, `"$B" -c 'git clean
+-fdx'`, `$SHELL -c 'git reset "$M"'` and `$SHELL -c 'G=git; $G reset --hard'` are refused, and
+`$SHELL -c 'git status'` and `"$PY" -c 'print(1)'` pass; `$SHELL -c 'git status; $X'` passes as its
+twin `bash -c 'git status; $X'` does (form 1 of 1.6). Measured on the evidence: no line of the 193,
+the 55 or the 342 changes verdict.
+
+A runner's command word takes (b), and (d) after a runner that joins its arguments; a `mid` word
+takes (b) only; a word reached by a wrapper option's second reading takes (b) and (d).
 
 Rule 20's count (section 3): a command word that is an expansion, refused or not, counts as git
 that can change what a push sends. Included: a runner's command word (`eval $X`), and a `mid`
@@ -123,9 +153,13 @@ other head, an expansion that starts a PowerShell statement.
 Prefix unchanged (`unexpanded argument`). Sentence: `The command word is an expansion on a line
 that names git, and <why>. If it runs git, write git by name with its arguments spelled out; if
 it runs another program, name the program, or give a path that ends in its file name; or ask the
-user.` `<why>` is one of: `the line sets it from text that names git`; `its parenthesised group
-looks git up or names it`; `nothing follows it to show what it runs`; `read as git, what follows
-would be refused (<that rule's prefix>)`; `git hands this text to a shell`.
+user.` `<why>` is one of: `the line sets it from text that names git`; `its parenthesised group or
+substitution looks git up or names it`; `nothing follows it to show what it runs`; `read as git,
+what follows would be refused (<that rule's prefix>)`; `read as a shell, its own text would be
+refused (<reason>)`; `git hands this text to a shell`. The held reading's `<reason>` is that rule's
+prefix; for rule 19, `unexpanded argument`, with the test's own why after a colon when a command
+word refused it; `a push the scan cannot read through it`; or `shells nest deeper than the guard
+reads`.
 
 ### 1.6 What passes by design
 
@@ -134,16 +168,18 @@ that word was always allowed. Each is a harness `allow` whose comment names it.
 
 1. Re-read text that is an expansion the line does not set (`git status; eval "$X"`). Keeping it
    denied would keep 86 of the 187 cleared denials.
-2. An expansion whose first argument is another expansion, neither set on the line (`git status;
-   $X $Y -f`). Keeping it costs 3 lines, or 10 with re-read text, and refuses `$PY "$SCRIPT"`.
+2. An expansion whose first argument is another expansion (`git status; $X $Y -f`); the argument is
+   never resolved, set on the line or not (`S=push; $X $S --force`; the Deferred item on resolving
+   values). Keeping it costs 3 lines, or 10 with re-read text, and refuses `$PY "$SCRIPT"`.
 3. An expansion that (b) does not see set, with no guarded subcommand in sight: options or plain
    words after it (`$X --hard`, `$X -q`, `$X --force origin main`, `$X "$@"`, `& $x --hard`).
-   The variable has to hold git and its subcommand together. Two switches were measured and not
-   taken. Refusing the line's own command that is an expansion followed by options only costs 1
-   line; it closes `$X --hard`, `$X -q`, `$X --`, leaves `$X --force origin main` and `$X "$@"`
-   open, and refuses `"$B" --version` and `$PY -c "..."` on every line that names git. Counting a
-   command substitution's text in (b) costs 3 lines and refuses `T=$(git config --get x.tool); $T
-   run`.
+   The variable has to hold git and its subcommand together; a quoted guarded command after it no
+   longer passes (`$SHELL -c 'git push --force origin main'`, test (d) read as a shell, costing
+   none of the 193 lines). Two switches were measured and not taken. Refusing the line's own
+   command that is an expansion followed by options only costs 1 line; it closes `$X --hard`,
+   `$X -q`, `$X --`, leaves `$X --force origin main` and `$X "$@"` open, and refuses `"$B"
+   --version` and `$PY -c "..."` on every line that names git. Counting a command substitution's
+   text in (b) costs 3 lines and refuses `T=$(git config --get x.tool); $T run`.
 4. A .NET call that starts a program: `$p.Start()` on a process object whose file name the line
    sets, and `[Diagnostics.Process]::Start("git", "...")`. The second passed before as well. Same
    class as the existing case `GR35`: a program started through an API, not through a shell.
@@ -156,30 +192,42 @@ inside a group (`$g = "git"; Write-Output ($g)`).
 ## 2. Held text
 
 Data stays all or nothing in `commandsOf` (772): a runner on the line makes its quoted text
-commands. The cases `GA27` and `GA28` stay denied. One widening: `[scriptblock]::Create`, and a
-word that ends in `.AddScript` or `.InvokeScript`, count as a runner wherever they stand in their
-command, not only as its command word or after a wrapper, so `$sb =
-[scriptblock]::Create("<text>"); $sb.Invoke()` has its text read as commands.
+commands. The cases `GA27` and `GA28` stay denied. One widening: `[scriptblock]::Create`, and a word
+that ends in `.AddScript`, `.InvokeScript`, `.NewScriptBlock` or `.ExpandString` (which runs the
+`$(...)` in its text), count as a runner wherever they stand in their command, not only as its
+command word or after a wrapper, so `$sb = [scriptblock]::Create("<text>"); $sb.Invoke()` has its
+text read as commands. And a runner that joins its arguments into the line it runs (`eval`, `cmd`,
+`iex`, `Invoke-Expression`) has its dequoted arguments, after `cmd`'s `/x` options and `iex`'s
+`-Command`, read joined by spaces as one more held text, so `eval "git reset" --hard` and `cmd /c
+"git reset" --hard` are read as `git reset --hard`. A joined text equal to one of the line's
+quoted strings is not read twice.
 
 ## 3. Rule 20: what may share a push's line
 
 Replaces the `gitCount` test (572; `gitCount`, 941).
 
-1. Git words are counted, not readings. An invocation is keyed on its command's text and the
-   index of its git word, so the readings `globalReadings` gives one word are one command: a
-   lone `git --<unknown option> push origin main` goes to the scan.
+1. Git words are counted, not readings. An invocation is keyed on its command's place in the line
+   (for held text, the text it came from and its own text, so its two dialect readings are one) and
+   the index of its git word, so the readings `globalReadings` gives one word are one command: a
+   lone `git --<unknown option> push origin main` goes to the scan, and two identical pushes on
+   one line are two.
 2. A push is refused for its company only when something else on the line can change what it
    sends: another git word any reading of which is not read-only, or a counted expansion (1.4).
    Order on the line is not read.
 3. Read-only is a closed test on one reading. Its subcommand is one of `status`, `log`, `show`,
    `diff`, `diff-tree`, `rev-parse`, `rev-list`, `ls-remote`, `ls-files`, `ls-tree`, `cat-file`,
    `describe`, `merge-base`, `for-each-ref`, `show-ref`, `name-rev`, `blame`, `shortlog`,
-   `count-objects`, `version`, `var`; every argument is seen (not opaque); and it has none of:
+   `count-objects`, `version`, `var`; every argument is seen (not opaque); its output goes to no
+   file (an output redirection to anything but an fd or the null device) and into no command that
+   runs text (`| sh`, `| iex`); and it has none of:
    `-c`, `--config-env` or `--exec-path` among its global options; a variable named `GIT_*` or
    `PAGER` prefixed to it or exported earlier on the line (`export`, `env`, `$env:`); an option
    that is or abbreviates `--output`, `--ext-diff`, `--upload-pack` or `--exec`; for `ls-remote`,
    `-u` (alone, bundled or glued) or an argument holding `::`. Anything else can change what is
-   sent, `fetch` included; a new git command does until this list names it.
+   sent, `fetch` included; a new git command does until this list names it. Not judged: output
+   that reaches a runner or a file through a later stage (`git log | grep x | sh`, `| tee
+   .git/refs/heads/main`) or through a group (`(git log) | sh`), the same class as a non-git
+   `cat x > .git/refs/heads/main`, which was never judged; the pre-push hook scans again.
 4. A push that sends no commit is not put to the test: it has `--delete` or `-d`, or every
    refspec is `:<ref>`, and it has none of `--tags`, `--follow-tags`, `--all`, `--branches`,
    `--mirror`, in any abbreviation git accepts. Rule 2 still decides who may delete.
@@ -206,368 +254,36 @@ A diagnostic, not a promised surface: its fields may change with any update.
   nothing is written. When `HOOK_DENY_LOG` is set, that file instead.
 - Writing: append only, one JSON object per line, in a `try` of its own after the decision has
   been written to stdout. A failed write is dropped: it changes no decision and no exit code.
-- The guard, on every deny: `t` (ISO 8601, UTC), `hook` (`git-guard`), `rule` (number), `test`
-  (which test refused: for rule 19 `hidden`, `value`, `group`, `alone`, `as-if` with `as` the
-  rule or `destructive`, `argument`, `subcommand`, `depth`, `readings`; for rule 20 `shared` with
-  `why` and, where the company is git by name, `sub` (its subcommand), `hits` with `classes` (a
-  count per class), `error`), `caller` (the agent type, or
-  `main`), `dialect`, `repo` (the base name of the working directory), `command` (as the deny
-  clips it).
-- `privacy-scan.js`, run as a CLI, on every run that ends in hits or an error: `t`, `hook`
-  (`privacy-scan`), `mode` (the flag that chose the input), `repo`, `result` (`hits` or `error`),
-  `classes`. Never a match, never a path.
+- The guard, on every deny, exactly these fields: `t` (ISO 8601, UTC), `hook` (`git-guard`), `rule`
+  (number), `test` (which test refused: for rule 19 `hidden`, `value`, `group`, `alone`, `as-if`
+  with `as` the rule or `destructive`, and `held` when read as a shell, `argument`, `subcommand`,
+  `depth`, `readings`; for rule 20 `shared` with `why`, `hits` with `classes` (a count per class),
+  `error`), `sub` (the git subcommand the rule judged, where it is seen; for a shared line, the
+  company's, where it is git by name; a word that is not a known git subcommand, a path or an
+  address in its place, is logged as `other`), `caller` (the agent type, or `main`), `dialect`,
+  `hash` (the first 16 hex digits of the SHA-256 of the tool call's command line, so repeats can be
+  counted). Never the command's text, never a path, never a match: a line can carry a token, an
+  address or a home path, and the log outlives the session.
+- The scan's own line (`privacy-scan.js` run as a CLI, on a run that ends in hits or an error)
+  comes with the scan half of the proposal, deferred in the record.
 - Reading: `node .claude/hooks/git-guard.js --denials [--json] [--days <n>]`, 30 days by default:
   a count per rule and test, then the lines, newest last; `--json` prints the lines as stored.
-  `--denials --prune <days>` rewrites the file without older lines, by temporary file and
-  rename; it is run by hand and may lose a line appended in that instant. With an argument the
+  `--denials --prune <days>` rewrites the file without its dated lines older than that, by
+  temporary file and rename, keeping every line it cannot read; a symbolic link is followed, an
+  absent file is left absent, and a failure is reported in the CLI's own words (exit 1). It is run
+  by hand and may lose a line appended in that instant. With an argument the
   script is a CLI and reads no stdin.
 - The harness sets `HOOK_DENY_LOG` to a scratch file for every hook it spawns, as it sets
   `HOOK_POLICY_FILE`, so its denials stay out of the owner's log. Cases: a deny appends one line
-  with its rule and test; an allow appends none; an unwritable path changes no verdict; with
-  `HOOK_DENY_LOG` unset and the home redirected, the file appears under that home.
+  with its rule, test and hash and no other field; an allow appends none; an unwritable path changes
+  no verdict; with `HOOK_DENY_LOG` unset and the home redirected, the file appears under that home.
 
 ## 6. Cases
 
-Written into the harness before the hook changes; ids are the tester's. One case per line:
-verdict, dialect, command (a newline is shown as `\n`). Verdicts: `deny`, refused by any rule
-but the shared-line test; `allow`; `allow*`, allowed by design, the case's comment naming which:
-a form of 1.6, a deferred form of the record, or a subcommand that git written by name may run
-as well; `shared`, rule 20 refuses the line as a shared line; `scan`, the shared-line test
-passes and the scan decides. A case with a deletion push runs under a policy that lets its
-caller delete the remote branch. Every existing case of the guard groups keeps its verdict. Each
-line was judged by a patched copy of the hook and got the verdict shown.
-
-Git in a variable the line sets (test b), and an expansion alone (test c):
-
-```
-deny    bash  C="git push -f"; $C
-deny    bash  C="git reset --hard"; $C
-deny    bash  CMD='git clean -fdx'; echo "$CMD"; $CMD
-deny    bash  for c in "git reset --hard" "git clean -fd"; do $c; done
-deny    bash  G=git; S=push; $G $S -f
-deny    bash  G=git; $G "$S" --force
-deny    bash  G=git; $G {push,} -f
-deny    bash  G=git; $G pu""sh -f
-deny    bash  G=git; $G pu${E}sh -f
-deny    bash  G=/usr/bin/git; $G status
-deny    bash  G=$(which git); $G status
-deny    bash  G="git"; "$G" reset --hard
-deny    bash  G=git; ${G} reset --hard
-allow*  bash  G=gi; ${G}t reset --hard
-deny    bash  G=git; $G.exe reset --hard
-shared  bash  C="git commit -qam wip"; $C; git push origin main
-deny    bash  git status; $X
-deny    bash  git status; "$X"
-shared  bash  $C; git push origin main
-deny    bash  git status; $X reset --hard
-deny    bash  git status; $X push -f
-allow*  bash  git status; $X $Y -f
-deny    ps    $g="git"; & $g push -f
-deny    ps    $g="git"; $s="push"; & $g $s -f
-deny    ps    $g="git"; $a="push","-f"; & $g @a
-deny    ps    $g=@{x="git"}; & $g.x reset --hard
-deny    ps    $g="git","x"; & $g[0] reset --hard
-deny    ps    $g="git"; & $g.Trim() reset --hard
-deny    ps    $g="git"; & "$g" reset --hard
-deny    ps    $env:G="git"; & $env:G reset --hard
-deny    ps    $g="git"; . $g push -f
-deny    ps    $g="git"; if ($true) { & $g reset --hard }
-deny    ps    $g="git"; 1 | % { & $g reset --hard }
-deny    ps    $g="git"; $r = & $g reset --hard
-deny    ps    git status; & $x.Tool reset --hard
-deny    ps    git status; & $x
-```
-
-The as-if reading reaches every rule (test d):
-
-```
-deny    bash  G=git; $G -c alias.z='push -f' z
-deny    bash  git status; $G -c alias.z='push -f' z
-deny    bash  git status; $G -c core.hooksPath=/dev/null commit -m x
-deny    bash  git status; $G -c core.hooksPath=/dev/null status
-deny    bash  git status; $G update-ref -d refs/heads/main
-deny    bash  git status; $G filter-branch --all
-deny    bash  git status; $G -C sub -c a.b=c --no-pager push -f
-deny    bash  git status; $G --exec-path=/x push -f
-allow*  bash  git status; $G tag -d v1
-allow*  bash  git status; $G remote set-url origin https://example.com/x.git
-```
-
-Wrappers, runners and other positions:
-
-```
-deny    bash  G=git; timeout 10 $G push -f
-deny    bash  G=git; nice -n 5 $G reset --hard
-deny    bash  G=git; sudo -u x $G reset --hard
-deny    bash  G=git; env -i $G reset --hard
-deny    bash  G=git; time -p $G reset --hard
-deny    bash  G=git; command -p $G reset --hard
-deny    bash  G=git; stdbuf -o0 $G reset --hard
-deny    bash  G=git; xargs $G reset --hard < /dev/null
-deny    bash  G=git; coproc $G reset --hard
-deny    bash  G=git; f() { $G reset --hard; }; f
-deny    bash  G=git; function f { $G reset --hard; }; f
-deny    bash  G=git; exec $G reset --hard
-deny    bash  G=git; ! $G reset --hard
-deny    bash  G=git; if $G reset --hard; then :; fi
-deny    bash  G=git; x=$($G reset --hard)
-deny    bash  G=git; case x in x) $G reset --hard;; esac
-deny    bash  G=git; select x in a; do $G reset --hard; done
-deny    bash  git status; timeout 10 $G push -f
-deny    bash  git status; nice -n 5 $G reset --hard
-deny    bash  git status; xargs $G reset --hard < /dev/null
-deny    bash  X="git push -f"; eval "$X"
-deny    bash  X="git push -f"; eval $X
-deny    bash  X="git push -f"; bash -c "$X"
-deny    bash  X="git push -f"; sh <<< "$X"
-deny    bash  X="git push -f"; echo "$X" | sh
-allow*  bash  git status; eval "$X"
-allow*  bash  git bisect run $CMD
-allow*  bash  git submodule foreach "$CMD"
-deny    bash  git rebase -x "$CMD" main
-allow*  bash  git-push --force origin main
-allow*  bash  D=/usr/lib/git-core; $D/git-push -f origin main
-deny    ps    & ('git') reset --hard
-deny    ps    & (gcm git) reset --hard
-deny    ps    $g="git"; Start-Process $g -ArgumentList "push --force"
-deny    ps    $g="git"; cmd /c $g push -f
-deny    ps    $c="git push -f"; iex $c
-deny    ps    $c="git push -f"; & ([scriptblock]::Create($c))
-```
-
-Shapes of recorded false denials, which must pass:
-
-```
-allow   bash  git status; "$HOOKS/check.sh" --only G
-allow   bash  cd "$(git rev-parse --show-toplevel)" && $NODE tools/build.js
-allow   bash  B=./tool; git status; "$B" x
-allow   bash  for f in a b; do "$f" --version; done; git status
-allow   bash  for f in docs/*.md; do $EDITOR "$f"; done # git notes
-allow   bash  OUT=$(git status --short); echo "$OUT"
-allow   bash  M="see git log"; echo "$M"
-allow   ps    $out = git status; $out
-allow   ps    $x.Prop; git status
-allow   ps    $r = git log -1; $r.Length
-allow   ps    $n = "git"; Write-Output $n
-```
-
-Rule 20: what may share a push's line:
-
-```
-scan    bash  git status && git push origin main
-scan    bash  git log --oneline -3 && git push origin main
-scan    bash  git push origin main && git status
-scan    bash  git push origin --delete gone
-scan    bash  git commit -qam wip && git push origin --delete gone
-scan    bash  git commit -qam wip && git push origin :gone
-shared  bash  git commit -qam wip && git push origin main
-shared  bash  git commit -qam wip && git tag t1 && git push origin :gone --tags
-shared  bash  git commit -qam wip && git tag -a t1 -m x && git push origin :gone --follow-tags
-shared  bash  git commit -qam wip && git push origin --delete gone --tags
-shared  bash  git commit -qam wip && git push origin :gone --all
-deny    bash  git commit -qam wip && git push --mirror origin :gone
-shared  bash  git commit -qam wip && git push origin :gone main
-shared  bash  git commit -qam wip && git push origin :gone tag t1
-shared  bash  git -c core.fsmonitor=./x.sh status && git push origin main
-shared  bash  git ls-remote --upload-pack='sh -c x' . && git push origin main
-shared  bash  git ls-remote -u ./x.sh . && git push origin main
-shared  bash  GIT_EXTERNAL_DIFF=./x.sh git diff && git push origin main
-shared  bash  export GIT_EXTERNAL_DIFF=./x.sh; git diff && git push origin main
-shared  bash  git log --output=.git/refs/heads/main -1 --format=%H HEAD~1 && git push origin main
-shared  bash  git diff --output=x.txt && git push origin main
-shared  bash  git diff --ext-diff && git push origin main
-shared  bash  git --exec-path=/x status && git push origin main
-shared  bash  git fetch origin && git push origin main
-shared  bash  git add -A && git push origin main
-shared  bash  git tag v1 && git push origin main
-shared  bash  git stash list && git push origin main
-shared  bash  git branch --show-current && git push origin main
-shared  bash  git remote -v && git push origin main
-shared  bash  git symbolic-ref HEAD refs/heads/other && git push origin HEAD
-shared  bash  git push origin main && git push backup main
-scan    bash  ./commit.sh && git push origin main
-```
-
-Unknown global options, the read-only test, shapes that must pass:
-
-```
-scan    bash  git --some-new-option push origin main
-scan    bash  git --some-new-option x push origin main
-shared  bash  git --some-new-option push origin main && git commit -qam wip
-scan    bash  git --some-new-option status && git push origin main
-scan    bash  git --no-pager log -3 && git push origin main
-scan    bash  git -C sub status && git push origin main
-deny    bash  git --attr-source HEAD reset --hard
-deny    bash  git status; $G --attr-source HEAD reset --hard
-deny    bash  git status; $G --some-new-option x push -f
-scan    bash  git ls-remote origin && git push origin main
-shared  bash  git ls-remote 'ext::sh -c x' && git push origin main
-shared  bash  PAGER=./x.sh git log -1 && git push origin main
-shared  bash  git log $RANGE && git push origin main
-scan    bash  git diff --stat HEAD~1 && git push origin main
-allow   bash  git status; time node "$F" clean -fd
-allow   bash  ROOT=$(git rev-parse --show-toplevel); bash "$ROOT/tools/x.sh"
-allow   bash  ROOT=$(git rev-parse --show-toplevel); "$ROOT/tools/x.sh" reset --hard
-deny    bash  G=$(which git); $G $S -f
-allow   ps    $root = git rev-parse --show-toplevel; & "$root\tools\x.ps1"
-allow   ps    $root = git rev-parse --show-toplevel; & $root\tools\x.ps1 reset --hard
-allow   ps    $files = git ls-files; foreach ($f in $files) { & $tool $f }
-deny    ps    git status; & $x.Trim() reset --hard
-deny    ps    git status; & $x.Run()
-deny    bash  git status; . ./vars.sh; $G reset --hard
-allow   bash  git log -1; $PY -I -B $S/tools/x.py --check
-allow*  bash  git log -1; $ADB -s $S shell ls
-allow*  bash  git log -1; "$NODE" "$SCRIPT" --only G
-allow*  bash  git log -1; echo "$MSG" | sh
-allow   ps    git status; $x
-allow   ps    $m = "see git log"; $m
-allow   bash  git status; x=$((x+1)); echo $x
-deny    bash  G=git; for x in 1; do $G push -f; done
-deny    bash  G=git; sudo $G reset --hard
-deny    bash  G=git; if true; then $G clean -fd; fi
-```
-
-PowerShell: an uncalled expansion in an argument group, and the dot operator:
-
-```
-deny    ps    $g="git"; Start-Process -FilePath ($g) -ArgumentList "push --force"
-deny    ps    $g="git"; Start-Process ($g) "push --force"
-deny    ps    $g="git"; iex ($g + " reset --hard")
-deny    ps    $g="git"; Invoke-Expression ($g + " reset --hard")
-deny    ps    $g="git"; cmd /c ($g) reset --hard
-deny    ps    $g="git"; pwsh -Command ($g + " reset --hard")
-deny    ps    $g="git"; Start-Process -Wait:($true) $g -ArgumentList "push --force"
-allow   ps    git status; Write-Output (Get-Date) $x
-deny    ps    $g="git"; .$g reset --hard
-deny    ps    $g="git"; . ($g) reset --hard
-deny    ps    $g="git"; if ($true) { .$g reset --hard }
-deny    ps    git status; .$x reset --hard
-deny    ps    git status; . ($x) reset --hard
-deny    ps    $g="git"; $x = . $g reset --hard
-shared  ps    $g="git"; cmd /c ($g) commit -qam wip; git push origin main
-shared  ps    git status; cmd /c ($x) commit -qam wip; git push origin main
-deny    ps    $g="git"; Write-Output ($g)
-allow   ps    git status; Write-Output ($x)
-allow   ps    git status; $out
-allow   ps    $r.Length; git status
-allow   ps    $ok = git status; if ($ok) { Write-Output done }
-allow   ps    foreach ($t in "git", "node") { Get-Command $t }
-allow   ps    $g="git"; if ($g) { Write-Output found }
-allow   ps    git status; . .\vars.ps1
-allow   ps    git status; Get-ChildItem . $d
-allow   ps    git add . ; git status
-allow   ps    git status; $n = ($a + 1); Write-Output ($n)
-```
-
-PowerShell: method calls and the script-block makers:
-
-```
-deny    ps    $sb = [scriptblock]::Create("git reset --hard"); $sb.Invoke()
-deny    ps    $ExecutionContext.InvokeCommand.InvokeScript("git reset --hard")
-deny    ps    $ps = [PowerShell]::Create(); $ps.AddScript("git reset --hard").Invoke()
-deny    ps    [PowerShell]::Create().AddScript("git reset --hard").Invoke()
-allow   ps    $sb = [scriptblock]::Create("git status"); $sb.Invoke()
-deny    ps    $g="git"; [Diagnostics.Process]::Start($g, "reset --hard")
-allow*  ps    [Diagnostics.Process]::Start("git", "reset --hard")
-allow*  ps    $p = New-Object System.Diagnostics.Process; $p.StartInfo.FileName = "git"; $p.StartInfo.Arguments = "reset --hard"; $p.Start()
-deny    ps    $sb = { git reset --hard }; $sb.Invoke()
-```
-
-What test (b) reads (multiple assignment, copies), and the third form of 1.6:
-
-```
-deny    ps    $g, $s = "git", "reset"; & $g $s --hard
-deny    ps    $s, $g = "reset", "git"; & $g $s --hard
-deny    ps    $g="git"; $h = $g; & $h reset --hard
-deny    ps    $g="git"; $h = "$g"; $s="reset"; & $h $s --hard
-deny    bash  C="git reset"; D=$C; $D --hard
-deny    bash  C="git reset"; D="$C"; $D --hard
-deny    bash  C=git; D=$C; E=${D}; $E reset --hard
-deny    bash  C="git"; C="$C reset"; $C --hard
-allow   bash  A=$B; B=$A; git status; $A --version
-allow   bash  ROOT=$(git rev-parse --show-toplevel); PY=$ROOT; $PY --version
-allow*  bash  git status; $X --hard
-allow*  bash  git status; $X -q
-allow*  bash  git status; $X --
-allow*  bash  git status; $X --force origin main
-allow*  bash  git status; $X "$@"
-allow*  ps    git status; & $x --hard
-allow*  bash  git status; bash -c "$X --hard"
-allow*  bash  read -r C <<< "git reset"; $C --hard
-allow*  bash  printf -v C %s "git reset"; $C --hard
-allow*  bash  : "${C:=git reset}"; $C --hard
-allow*  bash  C=$(echo git reset); $C --hard
-allow*  bash  C=`echo git reset`; $C --hard
-allow*  bash  set -- git reset; "$@" --hard
-allow*  bash  f() { "$@" --hard; }; f git reset
-deny    bash  read -r C <<< "git reset --hard"; $C
-deny    bash  set -- git reset --hard; "$@"
-deny    bash  f() { "$@"; }; f git reset --hard
-deny    bash  C=$(echo git); $C reset --hard
-shared  bash  git status; $X --hard; git push origin main
-```
-
-Rule 20: a runner's command word counts:
-
-```
-shared  bash  git status; eval $X; git push origin main
-shared  bash  eval $X; git push origin main
-shared  bash  cmd /c $X; git push origin main
-shared  bash  bash $S; git push origin main
-scan    bash  bash "$ROOT/tools/check.sh" && git push origin main
-scan    bash  bash -e tools/x.sh $ARG; git push origin main
-scan    bash  bash tools/check.sh && git push origin main
-```
-
-PowerShell: the third of three ampersands:
-
-```
-deny    ps    git status &&& $g reset --hard
-deny    ps    $g="git"; git status &&& $g reset --hard
-deny    ps    $g="git"; git status && & $g reset --hard
-allow   ps    git status && $out
-```
-
-A wrapper option read both ways; a called group as the command word:
-
-```
-deny    bash  G=git; sudo -u x $G reset --hard
-deny    bash  G=git; sudo -u x $G
-deny    bash  git status; sudo -u x $X reset --hard
-deny    bash  git status; sudo -u x -g y $X push -f
-allow   bash  git status; sudo -E node $F
-allow   bash  git status; env -u VAR node $F build
-allow   bash  git status; timeout -s KILL 10 $PY tools/x.py
-allow   bash  git status; sudo -u x $CMD
-deny    bash  git status; sudo $CMD
-deny    ps    & ('git') reset --hard
-deny    ps    & ("git") push -f
-allow   ps    & ('git') status
-deny    ps    & (gcm git) reset --hard
-deny    ps    & (gcm git) status
-deny    ps    & (Get-Command git).Source reset --hard
-deny    ps    . (gcm git) push -f
-deny    ps    git status; & ($tool) reset --hard
-allow   ps    git status; & (Join-Path $root tools\x.ps1) -Check
-allow   ps    git status; & (Join-Path $root x.ps1)
-deny    ps    git status; & (Join-Path $root x.ps1) reset --hard
-deny    ps    $g="git"; & ($g + ".exe") status
-deny    ps    & ([scriptblock]::Create("git push -f"))
-allow   ps    & (git rev-parse --show-toplevel)\tools\x.ps1
-```
-
-Deferred forms, allowed before and after:
-
-```
-allow*  bash  git bisect run $CMD
-allow*  bash  git bisect run sh -c "git reset --hard"
-allow*  bash  git submodule foreach "$CMD"
-allow*  bash  git submodule foreach 'git reset --hard'
-allow*  bash  git-push --force origin main
-allow*  bash  git-reset --hard
-allow*  bash  G=gi; ${G}t reset --hard
-allow*  bash  A=gi; B=t; $A$B reset --hard
-```
+The case list is the harness group `GV` in `.claude/hooks/test-hooks.js`, written there from
+this section before the hook changed; its header comment defines the verdicts (`deny`, `allow`,
+`allow*` with the form named, `shared`, `scan`), and its comments name what each run of cases
+covers. The refusal sentences are group `GW`, the deny log group `GL`.
 
 ## 7. What a project does at its update
 

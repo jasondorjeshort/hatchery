@@ -114,15 +114,15 @@ never or allow file).
 ## 4. Rule 20 and the pre-push hook
 
 Rule 20, row for the hook specs table: tried right after rule 3: `push` or `send-pack` from any
-caller, the main session and `--dry-run` included, when the push shares its line with any other
-git invocation, or when `privacy-scan` reports a hit or an error for what it sends, with the
-repository and config of the invocation; an opaque push is left to rule 19. The rule requires
-`./privacy-scan.js` inside its test, not at the guard's top level, and wraps the require and the
-scan in one try: any throw is this rule's deny, and no other rule or command is affected. Reason
-prefix `personal data in the outgoing commits`. Three advice sentences:
+caller, the main session and `--dry-run` included, when something else on its line can change what
+it sends ([ADR 0035](0035-guard-refuses-what-runs-git.md) items 3, 4), or when `privacy-scan`
+reports a hit or an error for what it sends, with the repository and config of the invocation; an
+opaque push is left to rule 19. The require of `./privacy-scan.js` and the scan sit in one try
+inside the test: any throw is this rule's deny, nothing else affected. Prefix `personal data in the
+outgoing commits`; an error or throw, `cannot scan the outgoing commits`. Advice sentences:
 
-- Shared line: `The push shares its line with another git command; the scan reads only commits
-  that exist when it runs. Run the push on a line of its own.`
+- Shared line: `The push shares its line with <the other command>, which can change what the push
+  sends (<why>); the scan reads only commits that exist when it runs. Run the push on a line of its own.`
 - Hits: `<n> hits, the first three: <where> (<class>: <match>); ... Fix: write ~, <repo>, a role
   or a placeholder and fold the edit into the unpushed commit (amend, or reset --soft and one new
   commit). A false positive is the owner's: ask the user, then an entry in privacy.allow (a
