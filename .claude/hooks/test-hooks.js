@@ -314,6 +314,7 @@ const G = [
 for (const [id, command, agent, expect, raw, extra] of G) guardCase(id, { command, agent, raw }, expect, extra);
 
 // New rules (13 to 17, and the additions to 12), under the Hatchery policy.
+const CAPPED = (d) => d.reason.includes('more global options git-guard does not know') || 'reason lacks the sentence for options past MAX_READINGS';
 // [id, command, agent, expect, extra]
 const GN = [
   ['GN01', 'git commit --no-verify -m x', null, 13],
@@ -344,8 +345,51 @@ const GN = [
   ['GN26', 'git push --force-with-lease origin main', null, 1], // lease is force unless the policy names branches
   ['GN27', 'git -C . -c x.y=z --no-pager push --force', null, 1],
   ['GN28', 'git --git-dir=.git push origin +main', null, 1],
+  // Global options taking a separate value hid the subcommand behind their value (2026-12-07).
+  ['GN29', 'git --attr-source HEAD reset --hard', null, 5],
+  ['GN30', 'git --attr-source HEAD push --force', null, 1],
+  ['GN31', 'git --attr-source HEAD commit --no-verify -m x', null, 13],
+  ['GN32', 'git --attr-source HEAD clean -fdx', null, 6],
+  ['GN33', 'git --shallow-file x reset --hard', null, 5],
+  ['GN34', 'git --attr-source HEAD status', 'coder', 'allow'],
+  // An option the guard does not know is read both ways: a flag, and taking the next word.
+  ['GN35', 'git --some-new-option v reset --hard', null, 5],
+  ['GN36', 'git --some-new-option reset --hard', null, 5],
+  ['GN37', 'git --some-new-option v status', 'coder', 'allow'],
+  ['GN38', 'git --o1 --o2 --o3 --o4 --o5 --o6 --o7 --o8 --o9 --o10 status', 'coder', 19, CAPPED], // past MAX_READINGS
 ];
 for (const [id, command, agent, expect, extra] of GN) guardCase(id, { command, agent }, expect, extra);
+
+// A global option's value that is an expansion may split into the subcommand: with none written
+// after it, the reading is opaque (review of the fix above). [id, command, tool, agent, expect]
+const GNX = [
+  ['GN39', 'git --attr-source $V --hard', 'Bash', null, 19],
+  ['GN40', 'git --shallow-file $V --hard', 'Bash', null, 19],
+  ['GN41', 'git --attr-source $(echo HEAD reset) --hard', 'Bash', null, 19],
+  ['GN42', 'git --attr-source `echo HEAD reset` --hard', 'Bash', null, 19],
+  ['GN43', 'git --attr-source $V', 'Bash', null, 19],
+  ['GN44', 'git -C $V --hard', 'Bash', null, 19],
+  ['GN45', 'git -c $V', 'Bash', null, 19],
+  ['GN46', 'git --attr-source $V --hard', 'PowerShell', null, 19],
+  ['GN47', 'git --shallow-file $V --hard', 'PowerShell', null, 19],
+  ['GN48', 'git -C $V --hard', 'PowerShell', null, 19],
+  ['GN49', 'git -C "$REPO" status', 'PowerShell', 'coder', 'allow'], // GR21 in Bash
+  ['GN50', 'git -C $REPO status', 'PowerShell', 'coder', 'allow'],
+];
+for (const [id, command, tool, agent, expect] of GNX) guardCase(id, { command, tool, agent }, expect);
+
+// Past MAX_READINGS the walk stops: thousands of unknown options deny quickly, not in cubic time.
+if (selected('GN51')) {
+  const command = `git ${Array.from({ length: 4000 }, (_, k) => `--o${k}`).join(' ')} status`;
+  const input = { hook_event_name: 'PreToolUse', tool_name: 'Bash', cwd: repoMain, tool_input: { command }, agent_type: 'coder' };
+  const t0 = Date.now();
+  const r = run('git-guard', JSON.stringify(input), envWith({ HOOK_POLICY_FILE: POLICIES.hatchery, HOME: guardHome, USERPROFILE: guardHome }));
+  const ms = Date.now() - t0;
+  const d = r.code === 0 ? parseDecision(r.stdout) : null;
+  const ok = !!d && d.decision === 'deny' && CAPPED(d) === true && ms < 5000;
+  report('GN51', `4000 unknown global options before status [coder] -> deny rule 19 within 5 s (${ms} ms)`, ok,
+    `exit ${r.code}, ${ms} ms; stderr ${r.stderr.trim().slice(0, 200)}`, r.stdout.slice(0, 300));
+}
 
 // Quote-aware parsing: quoted text and heredoc bodies are data unless handed to a shell.
 // [id, command, tool, agent, expect, extra]

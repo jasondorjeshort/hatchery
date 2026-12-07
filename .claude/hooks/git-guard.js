@@ -26,10 +26,25 @@ const { spawnSync } = require('child_process');
 const { parse, SUBST } = require('./shell-parse');
 const { load, loadSection, matches, integrateLimits, DEFAULTS } = require('./policy');
 
-// git options that come before the subcommand and take a separate value.
+// git options that come before the subcommand and take a separate value (git.c handle_options;
+// --super-prefix is gone from git since 2.42 and kept here as harmless).
 const GLOBAL_OPTS_WITH_VALUE = new Set([
   '-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env', '--super-prefix',
+  '--attr-source', '--shallow-file',
 ]);
+// git options that come before the subcommand and take no value. git matches global options
+// exactly, so any other word starting with - before the subcommand is one this guard does not
+// know: it is read both ways, as a flag and as taking the next word, and every reading is judged,
+// so an option a newer git adds cannot hide the subcommand (globalReadings).
+const GLOBAL_FLAGS = new Set([
+  '-p', '--paginate', '-P', '--no-pager', '--no-lazy-fetch', '--no-replace-objects', '--bare',
+  '--literal-pathspecs', '--no-literal-pathspecs', '--glob-pathspecs', '--noglob-pathspecs',
+  '--icase-pathspecs', '--no-optional-locks', '--no-advice', '--exec-path', '--html-path', '--man-path',
+  '--info-path', '-h', '--help', '-v', '--version',
+]);
+// More readings than this of one git word's options (they grow like Fibonacci numbers with the
+// count of unknown options in a row) fail closed: the git word is read as one the guard cannot see.
+const MAX_READINGS = 64;
 // Per subcommand, the options that take a value: short letters, and long names taking the next
 // word. Their values are dropped from args, so a message such as -m "-n" is not read as a flag.
 const VALUE_OPTS = {
@@ -194,46 +209,72 @@ function isWholeTree(p) {
   return stack.length === 0 || (stack.length === 1 && stack[0] === '*');
 }
 
+// The ways the options after the git word at i can be read: [{ j, globals, dir, hidden, split }], j
+// the index of the subcommand (w.length when there is none). One reading unless an option is
+// unknown (neither table, no =), which forks: a flag, and an option taking the next word. split is
+// true when a word read as an option's value is an expansion, which the shell may split into
+// several words, the subcommand among them. null past MAX_READINGS; the walk stops there.
+function globalReadings(w, o, i, dir) {
+  const out = [];
+  const full = () => out.length > MAX_READINGS;
+  const walk = (j, globals, d, hidden, split) => {
+    while (!full() && j < w.length && w[j].startsWith('-')) {
+      if (GLOBAL_OPTS_WITH_VALUE.has(w[j])) {
+        globals.push([w[j], w[j + 1] || '']);
+        if (w[j] === '-C') d = resolveDir(d, w[j + 1]);
+        if ((w[j] === '-c' || w[j] === '--config-env') && o[j + 1]) hidden = true;
+        if (o[j + 1]) split = true;
+        j += 2;
+        continue;
+      }
+      const eq = w[j].indexOf('=');
+      if (eq < 0 && !GLOBAL_FLAGS.has(w[j]) && j + 1 < w.length) {
+        // The unknown option takes a value.
+        walk(j + 2, globals.concat([[w[j], w[j + 1]]]), d, hidden, split || !!o[j + 1]);
+        if (full()) return;
+      }
+      globals.push(eq > 0 ? [w[j].slice(0, eq), w[j].slice(eq + 1)] : [w[j], null]);
+      if (w[j].startsWith('--config-env') && o[j]) hidden = true;
+      j++;
+    }
+    if (!full()) out.push({ j, globals, dir: d, hidden, split });
+  };
+  walk(i + 1, [], dir, false, false);
+  return full() ? null : out;
+}
+
 // The git invocations in one simple command: { sub, args, values, every, opaque, globals, dir, first,
-// text }.
+// text }. A git word whose options read more than one way gives one invocation per reading.
 function invocations(cmd, dir) {
   const w = cmd.words;
   const o = cmd.opaque || w.map(() => false);
   const out = [];
   for (let i = 0; i < w.length; i++) {
     if (!isGit(w[i]) || (/[\/\\]/.test(w[i]) && !pathGitRuns(w[i + 1]))) continue;
-    const globals = [];
-    let d = dir;
-    let hidden = false; // a -c or --config-env value the reader cannot see
-    let j = i + 1;
-    while (j < w.length && w[j].startsWith('-')) {
-      if (GLOBAL_OPTS_WITH_VALUE.has(w[j])) {
-        globals.push([w[j], w[j + 1] || '']);
-        if (w[j] === '-C') d = resolveDir(d, w[j + 1]);
-        if ((w[j] === '-c' || w[j] === '--config-env') && o[j + 1]) hidden = true;
-        j += 2;
-      } else {
-        const eq = w[j].indexOf('=');
-        globals.push(eq > 0 ? [w[j].slice(0, eq), w[j].slice(eq + 1)] : [w[j], null]);
-        if (w[j].startsWith('--config-env') && o[j]) hidden = true;
-        j++;
-      }
-    }
     const lead = w.slice(0, i);
     const viaXargs = lead.some((x) => base(x) === 'xargs'); // xargs appends arguments the reader never sees
-    if (j >= w.length) {
-      if (viaXargs) out.push({ sub: SUBST, args: [], values: {}, every: {}, opaque: true, globals, dir: d, text: cmd.text, first: false });
+    const first = !cmd.fromData && lead.every((x) => isEnvAssign(x) || PREFIX_WORDS.has(x));
+    const readings = globalReadings(w, o, i, dir);
+    if (readings === null) {
+      out.push({ sub: SUBST, args: [], values: {}, every: {}, opaque: true, globals: [], dir, text: cmd.text, first, capped: true });
       continue;
     }
-    const n = normalize(w[j], w.slice(j + 1), o.slice(j + 1));
-    // Variables prefixed to this command (rule 20 passes the repository and config ones to its git).
-    const leadEnv = {};
-    lead.forEach((x, k) => { const m = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/s.exec(x); if (m) leadEnv[m[1].toUpperCase()] = o[k] ? SUBST : m[2]; });
-    out.push({
-      sub: o[j] ? SUBST : w[j], args: n.args, values: n.values, every: n.every, opaque: n.opaque || hidden || viaXargs,
-      globals, dir: d, text: cmd.text, leadEnv,
-      first: !cmd.fromData && lead.every((x) => isEnvAssign(x) || PREFIX_WORDS.has(x)),
-    });
+    for (const { j, globals, dir: d, hidden, split } of readings) {
+      if (j >= w.length) {
+        // No subcommand in sight: xargs may append one, and an option's value that is an expansion
+        // may split into one (git -C $V --hard).
+        if (viaXargs || split) out.push({ sub: SUBST, args: [], values: {}, every: {}, opaque: true, globals, dir: d, text: cmd.text, first: viaXargs ? false : first });
+        continue;
+      }
+      const n = normalize(w[j], w.slice(j + 1), o.slice(j + 1));
+      // Variables prefixed to this command (rule 20 passes the repository and config ones to its git).
+      const leadEnv = {};
+      lead.forEach((x, k) => { const m = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/s.exec(x); if (m) leadEnv[m[1].toUpperCase()] = o[k] ? SUBST : m[2]; });
+      out.push({
+        sub: o[j] ? SUBST : w[j], args: n.args, values: n.values, every: n.every, opaque: n.opaque || hidden || viaXargs,
+        globals, dir: d, text: cmd.text, leadEnv, first,
+      });
+    }
   }
   return out;
 }
@@ -691,6 +732,7 @@ const RULES = [
     n: 19, prefix: 'unexpanded argument',
     test: (inv) => {
       if (inv.tooDeep) return 'Shells nest deeper here (sh -c, eval, rebase --exec) than the guard reads, three levels, so it cannot see what runs inside. Run the inner command on a line of its own.';
+      if (inv.capped) return 'The git word has more global options git-guard does not know, before the subcommand, than it reads both ways (as a flag and as taking the next word), so it cannot tell which word is the subcommand. git rejects a global option it does not have (unknown option, exit 129): drop those options, write a value-taking one as --option=value, or ask the user.';
       if (inv.sub === SUBST) return 'The command runs git with a subcommand or arguments the guard cannot see (a variable, a substitution, xargs input, or a command word that is an expansion). Run git by name with its arguments written out.';
       if (!DESTRUCTIVE.has(inv.sub) || !inv.opaque) return false;
       return `The guard cannot see what a variable, substitution or brace expansion becomes, and git ${inv.sub} can discard work or bypass hooks. Run it with the values written out.`;
