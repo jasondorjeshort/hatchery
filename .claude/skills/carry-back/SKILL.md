@@ -81,7 +81,7 @@ pusher runs step 6.
      No output and exit 0 passes; each line printed is a refusal (an empty branch exits 1 silently).
 6. Pusher: `git push -u origin carry-back/<slug>` under its own checks. Rule 20 and check 5 scan
    it under the sibling's lists; a hit stops the send. The lift is the sibling owner's
-   (`privacy.allow`, the never and user allow lists, edited from the sibling's main session after
+   (`privacy.allow`, `privacy.identities`, the never and user allow lists, edited from the sibling's main session after
    asking the user, ADR 0018), never this skill's. `git.push.branches` must match `carry-back/*`
    (the base default `["*"]` does; a project with a narrower list adds it).
 7. The departure row: its `Carry-back` cell becomes `carry-back/<slug> at <sha7>` (the step 4

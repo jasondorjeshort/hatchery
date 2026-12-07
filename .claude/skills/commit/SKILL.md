@@ -44,7 +44,9 @@ but not Bash (a session-meter HOLD is then waited out, not stopped at: `.claude/
    line per model. The runner has no Write tool and heredocs break on apostrophes, so a message
    with an apostrophe, a backtick or more than one paragraph goes to a file: the coordinator writes
    it to its scratchpad with the Write tool and the brief says `git commit -F <that path>` instead
-   of `Message:`. A serious reviewer finding the coordinator accepted without a fix is one body
+   of `Message:`; the brief has the runner run `node .claude/hooks/privacy-scan.js --message <path>`
+   first and stop unless it exits 0 (never `--text`, which reports the trailer a pushed message
+   may carry). A serious reviewer finding the coordinator accepted without a fix is one body
    line, `Accepted finding: <one line>`. The message ends with its trailer block, one paragraph
    of trailer lines and nothing else: the `Co-Authored-By` lines, then a `Claude-Session:` line
    when the session's harness asks for one, its value one `claude.ai` link and nothing more on the

@@ -9,7 +9,8 @@
 // the deny log: ADR 0035 and its sibling 0035-guard-tests.md.
 // Test harness: node .claude/hooks/test-hooks.js
 // Deny log: node .claude/hooks/git-guard.js --denials [--json] [--days <n>] (30 by default) prints a
-// count per rule and test, then the lines; --denials --prune <days> drops older lines. With an
+// count per rule and test (a privacy-scan CLI line under privacy-scan <mode> <test>, ADR 0036 item 7),
+// then the lines; --denials --prune <days> drops older lines. With an
 // argument the script is that CLI and reads no stdin.
 //
 // Allow: exit 0, no stdout. Deny: exit 0 with permissionDecision "deny" JSON, then one line appended
@@ -503,6 +504,17 @@ function privacyCheck(scan, inv, policy) {
 const aloneNote = (file) => `Scanned under ${file}'s privacy section alone, as a session in that repository scans, ` +
   `not this repository's: a lift for these commits goes in ${file}; node .claude/hooks/privacy-scan.js run inside ` +
   'that repository reads the same section.';
+// Rule 20's sentence when every hit is an author, committer or tagger field (ADR 0036 item 6, sibling
+// section 6): up to three distinct identities, each as its commit holds it. A hit is a field's when the
+// scan's personHits set its person, never by its where (a file name can end in " author").
+function fieldsOnly(hits) {
+  const ids = [...new Set(hits.map((h) => h.person))].slice(0, 3);
+  return `Every hit is an author, committer or tagger of what this push sends (${ids.join('; ')}), not listed in the ` +
+    'pushed repository\'s privacy.identities; nothing in the files or messages is flagged. Ask the user whether this ' +
+    'identity may publish here. On yes, the main session adds it to privacy.identities in .claude/hooks/policy.json, ' +
+    'commits that edit, and the push is run again; no agent, brief or hook grant edits the list. On no, the commits ' +
+    'are re-authored first. ADR 0018.';
+}
 // The shared-line refusal (ADR 0035, sibling 3): c is the company that can change what the push sends.
 const SHARED_WHY = {
   subcommand: (c) => `${c.sub} is not a read-only command`,
@@ -648,8 +660,14 @@ const RULES = [
       const shown = s.hits.slice(0, 3).map((h) => `${h.where} (${h.class}: ${h.match})`).join('; ');
       const classes = {};
       for (const h of s.hits) classes[h.class] = (classes[h.class] || 0) + 1;
+      const listed = `${n} hit${n === 1 ? '' : 's'}${n > 3 ? ', the first three' : ''}: ${shown}.`;
+      // Every hit in an author, committer or tagger field: the identity question in place of the text
+      // fix (ADR 0036 item 6). The list of hits stays ahead of it, so the refusal still shows each one.
+      if (s.hits.every((h) => h.person !== undefined)) {
+        return { advice: `${listed} ${fieldsOnly(s.hits)}${s.from ? ` ${aloneNote(s.from)}` : ''}`, log: { test: 'hits', classes } };
+      }
       return {
-        advice: `${n} hit${n === 1 ? '' : 's'}${n > 3 ? ', the first three' : ''}: ${shown}. Fix: write ~, <repo>, a role or a ` +
+        advice: `${listed} Fix: write ~, <repo>, a role or a ` +
           'placeholder and fold the edit into the unpushed commit (amend, or reset --soft and one new commit). A false ' +
           'positive is the owner\'s: ask the user, then an entry in privacy.allow (a non-personal literal) or ' +
           '~/.claude/privacy-allow.txt (the owner\'s own value), from the main session. Nothing in a brief lifts this. ADR 0018.' +
@@ -1360,7 +1378,8 @@ function denialsCli(args) {
   const cutoff = now - days * 86400000;
   const recent = parsed.filter((p) => dated(p) && p.at >= cutoff).sort((a, b) => a.at - b.at);
   if (json) { for (const p of recent) process.stdout.write(`${p.line}\n`); return; }
-  const keyOf = (o) => `${o.hook || 'git-guard'} rule ${o.rule}${o.test ? ` ${o.test}` : ''}`;
+  // The scan's own lines (ADR 0036 item 7) carry a mode in place of a rule.
+  const keyOf = (o) => (o.hook === 'privacy-scan' ? `privacy-scan ${o.mode} ${o.test}` : `${o.hook || 'git-guard'} rule ${o.rule}${o.test ? ` ${o.test}` : ''}`);
   const counts = new Map();
   for (const p of recent) counts.set(keyOf(p.o), (counts.get(keyOf(p.o)) || 0) + 1);
   const out = [`git-guard: ${recent.length} denials in the last ${days} days (${file})${unreadable ? `, ${unreadable} unreadable lines skipped` : ''}`];

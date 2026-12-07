@@ -1344,7 +1344,8 @@ for (const [n, command, agent, cwd, want] of GP) {
   const json = (r) => { try { return JSON.parse(r.out); } catch (_) { return null; } };
   const PUSH = 'git push origin main';
 
-  if (!opt.only || opt.only.startsWith('PV') || 'PV'.startsWith(opt.only)) {
+  // GW18-GW19 and GL20-GL29 (ADR 0036) are written in this block, where the scratch repositories are.
+  if (!opt.only || opt.only.startsWith('PV') || 'PV'.startsWith(opt.only) || ['GW', 'GL'].some((g) => opt.only.startsWith(g) || g.startsWith(opt.only))) {
     // PV01-PV04: home paths, slugs, placeholders, addresses.
     const homeBack = pvRepo('home-back', [line('docs/a.md', `see C:\\${U}\\${SEG}\\proj for it`)]);
     const homeFwd = pvRepo('home-fwd', [line('docs/a.md', `see C:/${U}/${SEG}/proj`)]);
@@ -1404,11 +1405,15 @@ for (const [n, command, agent, cwd, want] of GP) {
     pv('PV11b', PUSH, pvRepo('never-part', [line('a.txt', 'the zorblaxian way')]), 'allow', { home: never });
     let osUser = '';
     try { osUser = os.userInfo().username; } catch (_) { /* no user name: PV12 skips */ }
-    if (osUser.length >= 3) {
+    // ADR 0036 item 4: the scan does not look for a user name that is on its generic list.
+    const GENERIC = ['root', 'admin', 'administrator', 'user', 'username', 'guest', 'test', 'dev', 'developer', 'build', 'ci', 'runner',
+      'runneradmin', 'agent', 'deploy', 'ubuntu', 'debian', 'vagrant', 'docker', 'node', 'ec2-user', 'codespace', 'vscode', 'localhost',
+      'shared', 'you', 'me', 'pi', 'azureuser', 'opc', 'centos', 'fedora', 'alpine', 'cloud-user'];
+    if (osUser.length >= 3 && !GENERIC.includes(osUser.toLowerCase())) {
       const own = pvRepo('os-user', [{ msg: `change by ${osUser} today` }]);
       pv('PV12a', PUSH, own, 20, { extra: says('message (word: ') });
       pv('PV12b', PUSH, own, 'allow', { home: pvHome('user-allow', { 'privacy-allow.txt': `${osUser}\n` }), label: 'user allow file' });
-    } else if (selected('PV12')) { skipped++; noteGroup('PV12'); process.stdout.write('SKIP PV12 the OS user name is unreadable or shorter than 3 characters\n'); }
+    } else if (selected('PV12')) { skipped++; noteGroup('PV12'); process.stdout.write('SKIP PV12 the OS user name is unreadable, shorter than 3 characters or a generic name\n'); }
     pv('PV13', PUSH, pvRepo('host', [line('a.txt', `built on ${'DESK'}TOP-AB12 last week`)]), 20, { extra: says('a.txt:1 (host: ') });
     const tagged = pvRepo('tag');
     must(tagged.dir, ['tag', '-a', 'v1', '-m', `release, questions to ${OTHER}`]);
@@ -1720,6 +1725,393 @@ for (const [n, command, agent, cwd, want] of GP) {
       const r = cli(neverText, ['--text', 'n.txt']);
       return (r.code === 1 && r.out.includes(`HIT word n.txt:1: ${CLONE_LIT}`) &&
         r.err.includes('privacy-scan: a privacy-never.txt line of this clone is shorter than 3 characters and is skipped')) || `exit ${r.code}, ${r.out} ${r.err}`;
+    });
+
+    // ---- PV50-PV58, GW18-GW19, GL20-GL29: ADR 0036 and its sibling, section 8 (the scan refuses what is
+    // personal). Samples are built from pieces; hosts and addresses use reserved or placeholder values.
+    const DT = 'DESK' + 'TOP';
+    const LT = 'LAP' + 'TOP';
+    const WN = 'W' + 'IN';
+    const lo = (s) => s.toLowerCase();
+    const capd = (s) => s[0] + s.slice(1).toLowerCase();
+    const IP = '192.0.2.7';
+    let textN = 0;
+    const textFile = (text) => { const f = path.join(scratch, `pv36-${++textN}.txt`); fs.writeFileSync(f, text); return f; };
+    const outOf = (r) => `exit ${r.code}, stdout ${JSON.stringify(r.out)}, stderr ${JSON.stringify(r.err)}`;
+    const scanText = (text, o) => { const f = textFile(`${text}\n`); const r = cli((o && o.cwd) || scratch, ['--text', f], o); r.f = f; return r; };
+    const passCase = (id, label, text, o) => cliCase(id, label, () => { const r = scanText(text, o); return r.code === 0 || outOf(r); });
+    // A hit of class cls on line 1; with match, the hit shows exactly that match.
+    const hitCase = (id, label, text, cls, match, o) => cliCase(id, label, () => {
+      const r = scanText(text, o);
+      if (r.code !== 1) return outOf(r);
+      const ok = r.out.split('\n').some((l) => (match === undefined ? l.startsWith(`HIT ${cls} ${r.f}:1: `) : l === `HIT ${cls} ${r.f}:1: ${match}`));
+      return ok || outOf(r);
+    });
+    const tabled = (prefix, rows, fn) => rows.forEach((row, i) => fn(`${prefix}${String.fromCharCode(97 + i)}`, ...row));
+
+    // PV50: email, passing (item 1). PV50a and PV50c also pass by their all-digit last label; PV50b
+    // (two numeric labels, then names) is the case that pins the IP-literal Drop.
+    tabled('PV50', [
+      ['a login on an IP literal', `ssh ${SEG}${AT}${IP} now`],
+      ['a domain of two numeric labels and then names', `mail ${SEG}${AT}10.0.corp.internal`],
+      ['a <package>@<version>', `install ${'pk'}g${AT}1.2.3 first`],
+      ['a diff marker before a decorator', `-${AT}app.route("/")`],
+      ['a one-letter last label', `mail ${SEG}${AT}corp.x`],
+      ['a last label that holds a digit', `mail ${SEG}${AT}corp.m4a`],
+      ['noreply at an ordinary domain', `mail ${'no' + 'reply'}${AT}corp.internal`],
+      ['no-reply at an ordinary domain, any case', `mail ${'No-' + 'Reply'}${AT}corp.internal`],
+      ['a subdomain of an example domain', `mail ${SEG}${AT}mail.example.com`],
+      ['a domain ending .example', `mail ${SEG}${AT}corp.example`],
+      ['a domain ending .test', `mail ${SEG}${AT}corp.test`],
+      ['a domain ending .localhost', `mail ${SEG}${AT}corp.localhost`],
+    ], (id, label, text) => passCase(id, `email, no hit: ${label} (0036 item 1)`, text));
+
+    // PV51: email, still a hit.
+    tabled('PV51', [
+      ['a patch line\'s + before an address: the match carries no +', `+${OTHER}`, OTHER],
+      ['an address under an xn-- top-level name', `mail ${SEG}${AT}corp.xn--p1ai`, undefined],
+      ['a domain with one numeric label', `mail ${SEG}${AT}10.corp.internal`, undefined],
+      ['an address followed by _', `mail ${OTHER}_ now`, undefined],
+      ['an address followed by -', `mail ${OTHER}- now`, undefined],
+      ['an address followed by _ and a letter', `mail ${OTHER}_b now`, undefined],
+      ['an unlisted GitHub noreply address', `mail ${NOREPLY}`, NOREPLY],
+    ], (id, label, text, match) => hitCase(id, `email, hit: ${label} (0036 item 1)`, text, 'email', match));
+    // Review 1-1: the top-level label is cut at its first - as well, and a number after it reads the label before.
+    hitCase('PV51j', 'email, hit: an address followed by a double hyphen and a word (0036 item 1)', `write to ${OTHER}--or call`, 'email');
+    hitCase('PV51k', 'email, hit: an address followed by a hyphen and a word (0036 item 1)', `write to ${OTHER}-based team`, 'email');
+    hitCase('PV51l', 'email, hit: an address followed by a dot and a number (0036 item 1)', `${OTHER}.2024 log`, 'email');
+    // Word, hit: the login of <login>@<ip> from a never file, and the whole pair as a never-file line.
+    const LOGIN = 'Zorb' + 'lax7';
+    const loginHome = pvHome('pv36-login', { 'privacy-never.txt': `${LOGIN}\n` });
+    const pairHome = pvHome('pv36-pair', { 'privacy-never.txt': `${LOGIN}${AT}${IP}\n` });
+    hitCase('PV51h', 'word, hit: the login of <login>@<ip>, listed in a never file (0036 item 1)', `ssh ${LOGIN}${AT}${IP} now`, 'word', undefined, { home: loginHome });
+    hitCase('PV51i', 'word, hit: the whole <login>@<ip> as a never-file line (0036 item 1)', `ssh ${LOGIN}${AT}${IP} now`, 'word', undefined, { home: pairHome });
+
+    // PV52: host, hit (item 2). A token is judged whole; its match is the token.
+    const tok = (id, label, token, text) => hitCase(id, `host, hit: ${label} (0036 item 2)`, text || `built on ${token} last week`, 'host', token);
+    tabled('PV52', [
+      ['desktop shape with a digit, capitals', `${DT}-AB12CDE`],
+      ['desktop shape with a digit, lower case', `${lo(DT)}-ab12cde`],
+      ['laptop shape with a digit, capitals', `${LT}-AB12CDEF`],
+      ['laptop shape with a digit, lower case', `${lo(LT)}-ab12cdef`],
+      ['win shape with a digit, capitals', `${WN}-AB12CDEFGHI`],
+      ['win shape with a digit, lower case', `${lo(WN)}-ab12cdefghi`],
+      ['desktop shape with no digit, capitals', `${DT}-ABCDEFG`],
+      ['laptop shape with no digit, capitals', `${LT}-ABCDEFGH`],
+      ['win shape with no digit, capitals', `${WN}-ABCDEFGHIJK`],
+      ['a capitalised name before the marker', `Acme-${capd(DT)}`],
+      ['a capitalised name after the marker', `${capd(DT)}-Acme`],
+      ['capitals around the marker', `ACME-${DT}`],
+    ], (id, label, token) => tok(id, label, token));
+    tok('PV52m', 'after a login, a lower-case two-part token', `${lo(DT)}-box`, `ssh ${SEG}${AT}${lo(DT)}-box now`);
+    tok('PV52n', 'after a login, a three-part token', `my-${lo(DT)}-box`, `ssh ${SEG}${AT}my-${lo(DT)}-box now`);
+    tok('PV52o', 'after a login, a token followed by a dot and a label', `${lo(DT)}-box`, `ssh ${SEG}${AT}${lo(DT)}-box.corp.internal now`);
+    tok('PV52p', 'right after <login>@, a <login>-<marker> host in lower case, the match without the login', `${SEG}-${lo(DT)}`, `ssh ${SEG}${AT}${SEG}-${lo(DT)} now`);
+    // Review 1-2: a generated shape hits wherever it sits in a longer token.
+    tok('PV52q', 'a generated desktop name with a suffix part', `${DT}-AB12CDE-backup`, `saved ${DT}-AB12CDE-backup.zip today`);
+    tok('PV52r', 'a generated desktop name after a prefix part', `wsl-${DT}-AB12CDE`);
+    tok('PV52s', 'a generated desktop name in lower case before _ and a word', `${lo(DT)}-ab12cde_log`);
+    tok('PV52t', 'a generated laptop name before _ and a word', `${LT}-AB12CDEF_notes`, `open ${LT}-AB12CDEF_notes.txt now`);
+    tok('PV52u', 'a generated win name with a suffix part', `${WN}-AB12CDEFGHI-share`);
+
+    // PV53: host, pass.
+    tabled('PV53', [
+      ['the marker before a seven-letter lower-case word', `see ${lo(DT)}-version for it`],
+      ['a lower-case two-part name that follows no login, marker first', `built on ${lo(DT)}-box`],
+      ['a lower-case two-part name that follows no login, marker last', `built on box-${lo(DT)}`],
+      ['a lower-case three-part compound', `built on my-${lo(DT)}-box`],
+      ['a date-led slug', `notes 2026-12-07-${lo(DT)}-notes`],
+      ['win before eleven lower-case letters', `${lo(WN)}-probability is a ratio`],
+      ['laptop before eight lower-case letters', `${lo(LT)}-research is a topic`],
+      ['desktop before seven X, a placeholder', `built on ${DT}-XXXXXXX`],
+      ['laptop before eight N, a placeholder', `built on ${LT}-NNNNNNNN`],
+      ['win before eleven zeros, a placeholder', `built on ${WN}-00000000000`],
+      ['desktop before one character, a placeholder', `built on ${DT}-X`],
+      ['the same placeholder after a login', `ssh ${SEG}${AT}${DT}-XXXXXXX now`],
+      ['a lower-case placeholder after a login', `ssh ${SEG}${AT}${lo(DT)}-xxxxxxx now`],
+      ['a token after an @ that follows no login (a placeholder ending >)', `ssh <name>${AT}${lo(DT)}-box now`],
+      ['a token after an @ that follows no login (line start)', `${AT}${lo(DT)}-box`],
+      ['the marker before a seven-letter lower-case word, inside a longer token', `see ${lo(DT)}-version-notes for it`],
+    ], (id, label, text) => passCase(id, `host, no hit: ${label} (0036 item 2)`, text));
+
+    // PV54: lift keys (item 3): the whole token lifts; the cut form lifts nothing.
+    const LIFT = `${DT}-AB12CDE`;
+    const liftText = `built on ${LIFT} last week`;
+    const cut = 'ab12cde';
+    passCase('PV54a', 'host: the whole token in privacy.allow lifts (0036 item 3)', liftText, { policy: pvPolicy('lift-token', { allow: [LIFT] }) });
+    passCase('PV54b', 'host: the whole token in the user allow file lifts (0036 item 3)', liftText, { home: pvHome('pv36-lift-user', { 'privacy-allow.txt': `${LIFT}\n` }) });
+    hitCase('PV54c', 'host: the cut form in privacy.allow lifts nothing (0036 item 3)', liftText, 'host', LIFT, { policy: pvPolicy('lift-cut', { allow: [cut] }) });
+    hitCase('PV54d', 'host: the cut form in the user allow file lifts nothing (0036 item 3)', liftText, 'host', LIFT, { home: pvHome('pv36-cut-user', { 'privacy-allow.txt': `${cut}\n` }) });
+
+    // PV55: generic names in home segments (item 4). privacy.allow is [] in POL, so nothing else lifts them.
+    const spell = {
+      drive: (n) => `see C:/${U}/${n}/proj`,
+      root: (n) => `see /home/${n}/proj`,
+      mac: (n) => `see /${U}/${n}/proj`,
+      wsl: (n) => `see \\\\wsl$\\Ubuntu\\home\\${n}\\proj`,
+      'slug of /home': (n) => `under -home-${n}-proj now`,
+      'slug of /Users': (n) => `under -${U}-${n}-proj now`,
+      'slug of a drive': (n) => `under C--${U}-${n}-proj now`,
+    };
+    Object.entries(spell).forEach(([name, fn], i) => {
+      passCase(`PV55${String.fromCharCode(97 + i)}`, `home, no hit: every listed name in the ${name} spelling, in lower and upper case (0036 item 4)`,
+        GENERIC.flatMap((n) => [fn(n), fn(n.toUpperCase())]).join('\n'));
+    });
+    passCase('PV55h', 'home, no hit: a user home with privacy.allow empty (0036 item 4)', `see C:/${U}/${'us' + 'er'}/proj`, { policy: pvPolicy('allow-empty', { allow: [] }) });
+    [['i', 'a drive segment that only starts with a listed name', `see C:/${U}/${'ubuntu'}2/proj`],
+      ['j', 'a root segment that only starts with a listed name', `see /home/${'test'}ing/proj`],
+      ['k', 'a WSL segment that only starts with a listed name', `see \\\\wsl$\\Ubuntu\\home\\${'dev'}s\\proj`],
+      ['l', 'a slug whose first part only starts with a listed name', `under -home-${'ubuntu'}x-proj now`],
+    ].forEach(([k, label, text]) => hitCase(`PV55${k}`, `home, hit: ${label} (0036 item 4)`, text, 'home'));
+
+    // PV56: machine literals. A child process replaces os.userInfo and os.hostname before the scan loads
+    // (the scan has no environment seam for this; one that renames the machine would switch the class off).
+    const preload = path.join(scratch, 'pv36-machine.js');
+    fs.writeFileSync(preload, "const os = require('os');\nos.userInfo = () => ({ username: process.env.PV_USER });\nos.hostname = () => process.env.PV_HOST;\n");
+    const OWN_USER = 'pvuser7x';
+    const OWN_HOST = 'pvhost7x';
+    const cliAs = (user, host, args, o) => {
+      const x = o || {};
+      const home = x.home || guardHome;
+      const r = spawnSync(NODE, ['-r', preload, path.join(HOOKS, 'privacy-scan.js'), ...args], {
+        cwd: x.cwd || scratch, input: '', encoding: 'utf8', timeout: 60000,
+        env: envWith({ HOOK_POLICY_FILE: x.policy || POL, HOME: home, USERPROFILE: home, PV_USER: user, PV_HOST: host }),
+      });
+      return { code: r.status, out: r.stdout || '', err: r.stderr || '' };
+    };
+    const asText = (user, host, text, o) => { const f = textFile(`${text}\n`); const r = cliAs(user, host, ['--text', f], o); r.f = f; return r; };
+    const GENERIC_NOTICE = (src) => `privacy-scan: ${src} is a generic name and is not scanned for; to scan for it, add it to ~/.claude/privacy-never.txt`;
+    const neverHome = (name, text) => pvHome(`pv36-${name}`, { 'privacy-never.txt': text });
+    cliCase('PV56a', 'a listed user name (dev) is not scanned for: /dev/null passes, with the notice (0036 item 4)', () => {
+      const r = asText('dev', OWN_HOST, 'echo hi > /dev/null');
+      return (r.code === 0 && r.err.includes(`${GENERIC_NOTICE('the OS user name')}\n`)) || outOf(r);
+    });
+    cliCase('PV56b', 'the notice for a listed user name never prints the name (0036 item 4)', () => {
+      const r = asText('dev', OWN_HOST, 'echo hi > /dev/null');
+      const n = r.err.split('\n').find((l) => l.includes('generic name'));
+      return (n !== undefined && !/\bdev\b/i.test(n)) || outOf(r);
+    });
+    cliCase('PV56c', 'a never-file line beats the list: user dev with dev in the owner\'s never file is a hit (0036 item 4)', () => {
+      const r = asText('dev', OWN_HOST, 'met dev today', { home: neverHome('dev-owner', 'dev\n') });
+      return (r.code === 1 && r.out.includes(`HIT word ${r.f}:1: dev`)) || outOf(r);
+    });
+    cliCase('PV56d', 'a never-file line beats the list: the same in the clone\'s never file (0036 item 4)', () => {
+      const repo = cloneNever(pvRepo('pv36-dev-clone'), 'dev\n');
+      const r = asText('dev', OWN_HOST, 'met dev today', { cwd: repo.dir });
+      return (r.code === 1 && r.out.includes(`HIT word ${r.f}:1: dev`)) || outOf(r);
+    });
+    cliCase('PV56e', 'a two-letter listed name in the owner\'s never file is a hit: ci, me, pi (0036 item 4)', () => {
+      const bad = [];
+      for (const n of ['ci', 'me', 'pi']) {
+        const r = asText(OWN_USER, OWN_HOST, `met ${n} today`, { home: neverHome(`short-${n}`, `${n}\n`) });
+        if (!(r.code === 1 && r.out.includes(`HIT word ${r.f}:1: ${n}`))) bad.push(`${n}: ${outOf(r)}`);
+      }
+      return bad.length === 0 || bad.join('; ');
+    });
+    cliCase('PV56f', 'a two-letter listed name in the clone\'s never file is a hit (0036 item 4)', () => {
+      const repo = cloneNever(pvRepo('pv36-pi-clone'), 'pi\n');
+      const r = asText(OWN_USER, OWN_HOST, 'met pi today', { cwd: repo.dir });
+      return (r.code === 1 && r.out.includes(`HIT word ${r.f}:1: pi`)) || outOf(r);
+    });
+    cliCase('PV56g', 'a two-letter line not on the list is skipped with today\'s notice (0036 item 4)', () => {
+      const r = asText(OWN_USER, OWN_HOST, 'met ab today', { home: neverHome('short-ab', 'ab\n') });
+      return (r.code === 0 && r.err.includes('privacy-scan: a privacy-never.txt line is shorter than 3 characters and is skipped')) || outOf(r);
+    });
+    cliCase('PV56h', 'a listed host name is not scanned for, with the notice (0036 item 4)', () => {
+      const r = asText(OWN_USER, 'ubuntu', 'ubuntu is a name');
+      return (r.code === 0 && r.err.includes(`${GENERIC_NOTICE('the host name')}\n`)) || outOf(r);
+    });
+    cliCase('PV56i', 'a user name that is not listed is still scanned for (0036 item 4)', () => {
+      const r = asText(OWN_USER, OWN_HOST, `met ${OWN_USER} today`);
+      return (r.code === 1 && r.out.includes(`HIT word ${r.f}:1: ${OWN_USER}`)) || outOf(r);
+    });
+    // Review 1-3: a never-file line wins over every allow source too. The base default privacy.allow
+    // (a section that sets identities only) holds user.
+    const defaultAllow = scratchPolicy('pv-default-allow', Object.assign({}, HATCHERY_POLICY, { privacy: { identities: [PV_ID] } }));
+    const USR = 'us' + 'er';
+    const userLine = `see /home/${USR}/proj and the ${USR} said hi`;
+    const userHit = (r) => (r.code === 1 && r.out.includes(`HIT word ${r.f}:1: ${USR}`)) || outOf(r);
+    cliCase('PV56j', 'user user, user in the owner\'s never file, the base default privacy.allow: a word hit, not lifted (0036 item 4)', () =>
+      userHit(asText(USR, OWN_HOST, userLine, { home: neverHome('user-owner', `${USR}\n`), policy: defaultAllow })));
+    cliCase('PV56k', 'user in the owner\'s never file and in the user allow file: a word hit, not lifted (0036 item 4)', () =>
+      userHit(asText(OWN_USER, OWN_HOST, userLine, { home: pvHome('pv36-user-both', { 'privacy-never.txt': `${USR}\n`, 'privacy-allow.txt': `${USR}\n` }) })));
+    cliCase('PV56l', 'user in the clone\'s never file, the base default privacy.allow: a word hit, not lifted (0036 item 4)', () => {
+      const repo = cloneNever(pvRepo('pv36-user-clone'), `${USR}\n`);
+      return userHit(asText(USR, OWN_HOST, userLine, { cwd: repo.dir, policy: defaultAllow }));
+    });
+    cliCase('PV56m', 'a never-file line equal to the (unlisted) user name is not lifted by the user allow file (0036 item 4)', () => {
+      const r = asText(OWN_USER, OWN_HOST, `met ${OWN_USER} today`, { home: pvHome('pv36-own-both', { 'privacy-never.txt': `${OWN_USER}\n`, 'privacy-allow.txt': `${OWN_USER}\n` }) });
+      return (r.code === 1 && r.out.includes(`HIT word ${r.f}:1: ${OWN_USER}`)) || outOf(r);
+    });
+
+    // PV57: --message <file> (item 5), a mode for a commit message file.
+    const MKEY = `${'Claude-'}Session:`;
+    const MLINK = `${'https://'}${'claude'}.ai/code/session_01AbC`;
+    const MOK = `change\n\nwhy it changed\n\n${COAUTH}\n${MKEY} ${MLINK}\n`;
+    const cliMsg = (text, extra, o) => { const f = textFile(text); const r = cli((o && o.cwd) || scratch, ['--message', f, ...(extra || [])], o); r.f = f; return r; };
+    cliCase('PV57a', '--message: a message whose last paragraph is the trailer block with one session link exits 0 (0036 item 5)', () => {
+      const r = cliMsg(MOK);
+      return (r.code === 0 && r.out.startsWith('privacy-scan: clean, ')) || outOf(r);
+    });
+    cliCase('PV57b', '--text on the same file exits 1: the trailer is still reported there (0036 item 5)', () => {
+      const r = cli(scratch, ['--text', textFile(MOK)]);
+      return (r.code === 1 && r.out.includes('HIT session ')) || outOf(r);
+    });
+    cliCase('PV57c', '--message: a session link in the body is a hit (0036 item 5)', () => {
+      const r = cliMsg(`change\n\n${MKEY} ${MLINK}\n\nmore text\n`);
+      return (r.code === 1 && r.out.includes(`HIT session ${r.f}:3: `)) || outOf(r);
+    });
+    cliCase('PV57d', '--message: a trailer line after prose in one paragraph is a hit (0036 item 5)', () => {
+      const r = cliMsg(`change\n\nsee ${MLINK} for it\n${MKEY} ${MLINK}\n`);
+      return (r.code === 1 && r.out.includes('HIT session ')) || outOf(r);
+    });
+    cliCase('PV57e', '--message: empty lines after the trailer block change nothing (0036 item 5)', () => {
+      const r = cliMsg(`${MOK}\n\n\n`);
+      return (r.code === 0) || outOf(r);
+    });
+    cliCase('PV57f', '--message: a sibling line\'s name token passes a clone literal (0036 item 5)', () => {
+      const repo = neverRepo('pv36-sibling');
+      const r = cliMsg(`change\n\nCarry-back: ${CLONE_LIT} carry-back/fix at ${SHA40}\n\n${COAUTH}\n`, [], { cwd: repo.dir });
+      return r.code === 0 || outOf(r);
+    });
+    cliCase('PV57g', '--message --json prints the object: where is <file>:<n>, commit null, lines counted (0036 item 5)', () => {
+      const r = cliMsg(`change\n\n${MKEY} ${MLINK}\n\nmore\n`, ['--json']);
+      const o = json(r);
+      if (!o) return `stdout not JSON: ${outOf(r)}`;
+      return (r.code === 1 && o.commits === 5 && o.error === null && o.hits.length > 0 && o.hits.every((h) => h.class === 'session' && h.where === `${r.f}:3` && h.commit === null)) || outOf(r);
+    });
+    const exclude = [['--text'], ['--list'], ['--pre-push', 'origin', 'url'], ['main'], ['--remote', 'origin'], ['--no-remote']];
+    cliCase('PV57h', '--message with --text, --list, --pre-push, a ref, --remote or --no-remote is a usage error that names --message (0036 item 5)', () => {
+      const f = textFile(MOK);
+      const bad = [];
+      for (const x of exclude) {
+        const args = x[0] === '--text' ? ['--message', f, '--text', f] : ['--message', f, ...x];
+        const r = cli(scratch, args);
+        if (!(r.code === 2 && r.out === '' && r.err.includes('--message'))) bad.push(`${x[0]}: ${outOf(r)}`);
+      }
+      return bad.length === 0 || bad.join('; ');
+    });
+
+    // PV58: identity (item 6, B5). An empty privacy.identities leaves author and committer to the email class.
+    const B5 = pvRepo('pv36-b5', [{ msg: 'change', who: { name: 'someone-else', email: OTHER } }]);
+    cliCase('PV58a', 'identities empty: an unlisted author and committer address is still an email hit (0036 item 6)', () => {
+      const r = cli(B5, ['--json'], { policy: empty });
+      const o = json(r);
+      if (!o) return `stdout not JSON: ${outOf(r)}`;
+      const at = (w) => o.hits.some((h) => h.class === 'email' && h.where.endsWith(` ${w}`));
+      return (r.code === 1 && at('author') && at('committer')) || outOf(r);
+    });
+    cliCase('PV58b', 'the same address listed in privacy.identities passes (0036 item 6)', () => {
+      const r = cli(B5, [], { policy: pvPolicy('b5-listed', { identities: [{ name: 'someone-else', email: OTHER }] }) });
+      return r.code === 0 || outOf(r);
+    });
+
+    // GW18-GW19: rule 20's sentence when every hit is an identity field (item 6; sibling 6).
+    const FIELDS_SENTENCE = 'not listed in the pushed repository\'s privacy.identities; nothing in the files or messages is flagged. Ask the user whether this identity may publish here. ' +
+      'On yes, the main session adds it to privacy.identities in .claude/hooks/policy.json, commits that edit, and the push is run again; no agent, brief or hook grant edits the list. ' +
+      'On no, the commits are re-authored first. ADR 0018.';
+    pv('GW18', PUSH, placeholderId, 20, { extra: says('Every hit is an author, committer or tagger of what this push sends (', 'someone-else', `x${AT}example.invalid`, FIELDS_SENTENCE) });
+    pv('GW19', PUSH, pvRepo('pv36-gw-mixed', [{ msg: 'change', who: { name: 'someone-else', email: `x${AT}example.invalid` }, files: { 'a.txt': `see C:/${U}/${SEG}/x\n` } }]), 20,
+      { extra: (d) => { const e = says('a.txt:1 (home: ')(d); return e === true ? lacks('Every hit is an author, committer or tagger')(d) : e; } });
+
+    // GL20-GL29: the scan's line in the deny log (item 7; sibling 7).
+    const glDir = path.join(scratch, 'pv36-log');
+    fs.mkdirSync(glDir, { recursive: true });
+    let glN = 0;
+    const glFile = () => path.join(glDir, `l${++glN}.jsonl`);
+    const readJsonl = (f) => { try { return fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch (_) { return null; } };
+    const cliLog = (cwd, args, log, o) => {
+      const x = o || {};
+      const home = x.home || guardHome;
+      const r = spawnSync(NODE, [path.join(HOOKS, 'privacy-scan.js'), ...args], {
+        cwd: cwd.dir || cwd, input: x.input || '', encoding: 'utf8', timeout: 60000,
+        env: envWith({ HOOK_POLICY_FILE: POL, HOME: home, USERPROFILE: home, HOOK_DENY_LOG: log }),
+      });
+      return { code: r.status, out: r.stdout || '', err: r.stderr || '' };
+    };
+    const HOMELINE = `see C:/${U}/${SEG}/x\n`;
+    const glKeys = (e) => Object.keys(e).sort().join(' ');
+    const validT = (e) => typeof e.t === 'string' && !Number.isNaN(Date.parse(e.t)) && e.t.endsWith('Z');
+    const glRepo = pvRepo('pv36-gl-home', [line('docs/a.md', `see C:/${U}/${SEG}/x`)]);
+    cliCase('GL20', 'the scan CLI, --text with a hit: one line with t, hook, mode, test and classes, and no match or path (0036 item 7)', () => {
+      const log = glFile();
+      const f = textFile(HOMELINE);
+      const r = cliLog(scratch, ['--text', f], log);
+      const l = readJsonl(log);
+      if (r.code !== 1 || !l || l.length !== 1) return `${outOf(r)}, log ${JSON.stringify(l)}`;
+      const e = l[0];
+      const raw = fs.readFileSync(log, 'utf8');
+      return (e.hook === 'privacy-scan' && e.mode === 'text' && e.test === 'hits' && JSON.stringify(e.classes) === '{"home":1}' &&
+        glKeys(e) === 'classes hook mode t test' && validT(e) && !raw.includes(SEG) && !raw.includes(f)) || raw;
+    });
+    cliCase('GL21', 'the scan CLI, a push with a hit: mode push (0036 item 7)', () => {
+      const log = glFile();
+      const r = cliLog(glRepo, [], log);
+      const l = readJsonl(log);
+      return (r.code === 1 && l && l.length === 1 && l[0].mode === 'push' && l[0].test === 'hits' && l[0].classes && l[0].classes.home === 1) || `${outOf(r)}, log ${JSON.stringify(l)}`;
+    });
+    cliCase('GL22', 'the scan CLI, --pre-push with a hit: mode pre-push (0036 item 7)', () => {
+      const log = glFile();
+      const r = cliLog(glRepo, ['--pre-push', 'origin', `${glRepo.dir}-origin.git`], log, { input: `refs/heads/main ${glRepo.shas[0]} refs/heads/main ${'0'.repeat(40)}\n` });
+      const l = readJsonl(log);
+      return (r.code === 1 && l && l.length === 1 && l[0].mode === 'pre-push' && l[0].test === 'hits') || `${outOf(r)}, log ${JSON.stringify(l)}`;
+    });
+    cliCase('GL23', 'the scan CLI, --message with a hit: mode message (0036 item 7)', () => {
+      const log = glFile();
+      const r = cliLog(scratch, ['--message', textFile(`change\n\n${MKEY} ${MLINK}\n\nmore text\n`)], log);
+      const l = readJsonl(log);
+      return (r.code === 1 && l && l.length === 1 && l[0].mode === 'message' && l[0].test === 'hits' && l[0].classes && l[0].classes.session >= 1) || `${outOf(r)}, log ${JSON.stringify(l)}`;
+    });
+    cliCase('GL24', 'a clean run and --list append no line (0036 item 7)', () => {
+      const clean = pvRepo('pv36-gl-clean', [line('a.txt', 'nothing personal')]);
+      const runs = [['--text', textFile('plain\n')], [], ['--list']];
+      const bad = [];
+      for (const args of runs) {
+        const log = glFile();
+        const r = cliLog(args[0] === '--text' ? scratch : clean, args, log);
+        if (r.code !== 0 || fs.existsSync(log)) bad.push(`${args.join(' ') || '(push)'}: ${outOf(r)}, log ${fs.existsSync(log)}`);
+      }
+      return bad.length === 0 || bad.join('; ');
+    });
+    cliCase('GL25', 'an error run appends test error with no classes and no reason; unreadable arguments append none (0036 item 7)', () => {
+      const log = glFile();
+      const r = cliLog(gone, [], log);
+      const l = readJsonl(log);
+      if (r.code !== 2 || !l || l.length !== 1) return `${outOf(r)}, log ${JSON.stringify(l)}`;
+      const e = l[0];
+      if (!(e.hook === 'privacy-scan' && e.mode === 'push' && e.test === 'error' && glKeys(e) === 'hook mode t test' && validT(e))) return JSON.stringify(e);
+      if (fs.readFileSync(log, 'utf8').includes('missing')) return 'the log carries the error\'s reason';
+      const log2 = glFile();
+      const r2 = cliLog(scratch, ['--bogus'], log2);
+      return (r2.code === 2 && !fs.existsSync(log2)) || `unreadable arguments: ${outOf(r2)}, log ${fs.existsSync(log2)}`;
+    });
+    cliCase('GL26', 'an unwritable log path (a directory) changes no output and no exit code (0036 item 7)', () => {
+      const f = textFile(HOMELINE);
+      const a = cliLog(scratch, ['--text', f], glFile());
+      const b = cliLog(scratch, ['--text', f], glDir);
+      return (b.code === 1 && a.code === 1 && b.out === a.out) || `file: ${outOf(a)}; directory: ${outOf(b)}`;
+    });
+    cliCase('GL27', 'a guard deny on a scan hit appends the guard\'s line alone, not the scan\'s (0036 item 7)', () => {
+      const log = glFile();
+      const input = { hook_event_name: 'PreToolUse', tool_name: 'Bash', cwd: glRepo.dir, agent_type: 'pusher', tool_input: { command: PUSH } };
+      const r = run('git-guard', JSON.stringify(input), envWith({ HOOK_POLICY_FILE: POL, HOME: guardHome, USERPROFILE: guardHome, HOOK_DENY_LOG: log }));
+      const d = r.code === 0 ? parseDecision(r.stdout) : null;
+      const l = readJsonl(log);
+      return (d && d.decision === 'deny' && l && l.length === 1 && l[0].hook === 'git-guard' && l[0].rule === 20) || `exit ${r.code}, ${r.stdout}, log ${JSON.stringify(l)}`;
+    });
+    cliCase('GL28', '--denials counts the scan\'s line under privacy-scan <mode> <test> and prints its classes (0036 item 7)', () => {
+      const log = glFile();
+      fs.writeFileSync(log, `${JSON.stringify({ t: new Date().toISOString(), hook: 'privacy-scan', mode: 'text', test: 'hits', classes: { home: 1 } })}\n`);
+      const r = spawnSync(NODE, [path.join(HOOKS, 'git-guard.js'), '--denials'], { encoding: 'utf8', timeout: 30000, input: 'not read', env: envWith({ HOOK_DENY_LOG: log }) });
+      const out = r.stdout || '';
+      return (r.status === 0 && out.includes('privacy-scan text hits') && /home\D*1/.test(out.split('privacy-scan text hits').slice(1).join(''))) || `exit ${r.status}: ${out} ${r.stderr}`;
+    });
+    cliCase('GL29', 'HOOK_DENY_LOG unset, the home redirected: the scan\'s line is under that home (0036 item 7)', () => {
+      const h = path.join(scratch, 'pv36-deny-home');
+      fs.mkdirSync(h, { recursive: true });
+      const r = cliLog(scratch, ['--text', textFile(HOMELINE)], undefined, { home: h });
+      const l = readJsonl(path.join(h, '.claude', 'git-guard-denials.jsonl'));
+      return (r.code === 1 && l && l.length === 1 && l[0].hook === 'privacy-scan') || `${outOf(r)}, log ${JSON.stringify(l)}`;
     });
 
     // PV48: a push in another repository than the guard's own that holds a policy file is scanned

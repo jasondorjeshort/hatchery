@@ -74,8 +74,8 @@ Decisions so far:
   rows added by its item 7; the idea-grammar row's record), 0017 (the listing CLI and the
   marker line rows) and 0018 (the privacy keys, the never and user allow lists, the scan CLI and
   the pre-push hook path), 0021 (role defaults, `privacy.identities` as extras, two keys), 0026
-  (the idea-grammar row's record, five listing fields, the two Deferred items) and 0030 (the handoff
-  paths row; the default `holdAdvice` text). Amended by 0025 (three usage keys; the compatibility
+  (the idea-grammar row's record, five listing fields, the two Deferred items), 0030 (the handoff
+  paths row; the default `holdAdvice` text) and 0036 (the `host` lift; `--message`). Amended by 0025 (three usage keys; the compatibility
   check's policy-schema half) and 0028 (a title convention on idea files).
 - [0014 Handoff layout](0014-handoff-layout.md): one
   `docs/HANDOFF.md` by default, no hash, the edit rides in the work commit; a per-stream split
@@ -124,11 +124,12 @@ Decisions so far:
   user and host name, an identity outside `privacy.identities`, session link, transcript, secret;
   `privacy.allow` for what is not a person; the repository identity set at decant and adopt from
   the policy; roles and `~` in committed text; the `Claude-Session:` trailer dropped; the history
-  rewrite and the repository's visibility are the owner's separate steps. Contract, harness group,
-  briefs and migration in [the sibling](0018-privacy-scan.md). Amends 0006 (key table);
+  rewrite and the repository's visibility are the owner's separate steps. Contract and harness
+  group in [the sibling](0018-privacy-scan.md). Amends 0006 (key table);
   adds rows to 0013. Amended by 0019 (the PR trigger fired); superseded in part by 0020
-  (the trailer, the noreply recommendation), by 0021 (item 4's identity rules; item 6's pusher)
-  and by 0035 (item 5's shared line: a push may share its line with read-only git).
+  (the trailer, the noreply recommendation), by 0021 (item 4's identity rules; item 6's pusher),
+  by 0035 (item 5's shared line: a push may share its line with read-only git) and by 0036 (item
+  3's `email`, `host`, `word` classes, when a `home` hit passes; the `host` lift key).
   Amended by 0031 (a never file per clone, read beside the machine's list).
   [no-check: the script exists once the ADR is implemented]
 - [0019 The carry-back channel](0019-carry-back-channel.md): a sibling sends a base
@@ -293,4 +294,7 @@ Decisions so far:
   of the same proposal, which waits for the owner, and git the guard does not read (`bisect
   run`, `submodule foreach`, the dashed form, a line that never spells git). The tests, the
   refusals, the log and the cases in [the sibling](0035-guard-tests.md). Supersedes in part 0018
-  (item 5's shared-line sentence).
+  (item 5's shared-line sentence). Superseded in part by 0036 (the deferred scan half).
+- [0036 The push scan refuses what is personal, not what resembles it](0036-scan-refuses-what-is-personal.md):
+  narrower `email`, `host`, `home` and `word` tests, `--message`, the scan's deny-log line; [sibling](0036-scan-tests.md).
+  Supersedes in part 0018 (item 3's classes, when a `home` hit passes; the host lift key) and 0035.
