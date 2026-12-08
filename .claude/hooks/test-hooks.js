@@ -601,6 +601,93 @@ const GA = [
   // The audit false positive stays: a runner anywhere makes held text commands. Split the call.
   ['GA27', "cat <<'EOF' > s.txt\ngit push origin $B\nEOF\ngit rev-list --all | xargs -n1 git cat-file -t", 'Bash', null, 19],
   ['GA28', 'echo "git push -f"; bash -n x.sh', 'Bash', null, 1],
+  // env -S (--split-string) splits its text and runs it: the text is a command line, read as a rebase
+  // --exec command is, and env -S is a runner for the line's other text.
+  ['GA29', "env -S 'git merge origin/main'", 'Bash', 'coder', 4],
+  ['GA30', "env -S 'git push --force origin main'", 'Bash', null, 1],
+  ['GA31', "env --split-string='git reset --hard'", 'Bash', null, 5],
+  ['GA32', "env --split-string 'git reset --hard'", 'Bash', null, 5],
+  ['GA33', "env -S'git clean -fdx'", 'Bash', null, 6],
+  ['GA34', "env -iS 'git push -f'", 'Bash', null, 1],
+  ['GA35', "env --unset HOME -C sub -S 'git stash drop'", 'Bash', null, 11],
+  ['GA36', "sudo env -S 'git push -f'", 'Bash', null, 1],
+  ['GA37', 'env -S git\\ push\\ -f', 'Bash', null, 1],
+  ['GA38', "env -S 'env -S \"git push -f\"'", 'Bash', null, 1],
+  ['GA39', "echo 'git push -f' | env -S 'sh -e'", 'Bash', null, 1],
+  ['GA40', 'env -S "git push origin $B"', 'Bash', null, 19],
+  ['GA41', "env --s='git push -f'", 'Bash', null, 1],
+  ['GA42', "env -S 'git push -f'", 'PowerShell', null, 1],
+  ['GA43', "env -S 'git status'", 'Bash', 'coder', 'allow'],
+  ['GA44', 'env FOO=1 git status', 'Bash', 'coder', 'allow'],
+  ['GA45', "env -uS 'git push -f'", 'Bash', null, 'allow'], // -u takes S: no split string, the quoted word is data
+  // env splits at \_ too.
+  ['GA46', "env -S 'git\\_push\\_-f'", 'Bash', null, 1],
+  ['GA47', "env -S 'git push\\_-f'", 'Bash', null, 1],
+  ['GA48', "env -S 'git\\_merge\\_origin/main'", 'Bash', 'coder', 4],
+  ['GA49', "env -S 'git\\_reset\\_--hard'", 'Bash', null, 5],
+  ['GA50', "env -S 'git\\_push\\_-f'", 'PowerShell', null, 1],
+  ['GA51', "env -S '-S \"git push -f\"'", 'Bash', null, 1], // the split text's own leading options are env's
+  // The split text and the line's data are one push, not a shared line (rule 20).
+  ['GA52', "env -S 'git push origin main'", 'Bash', 'pusher', 'allow'],
+  // Inside a shell's text, options apart, a cluster whose -u takes the rest, and an expansion env
+  // expands in the split text (not hidden: the value test refuses it).
+  ['GA53', "sh -c \"env -S 'git push -f'\"", 'Bash', 'coder', 1],
+  ['GA54', "powershell -Command \"env -S 'git push -f'\"", 'PowerShell', 'coder', 1],
+  ['GA55', "env -i -u HOME -C sub -S 'git reset --hard'", 'Bash', 'coder', 5],
+  ['GA56', "env -uXS 'git push -f'", 'Bash', 'coder', 'allow'], // -u takes XS: no split string
+  ['GA57', "G=git; env -S '${G} push -f'", 'Bash', 'coder', 19],
+  // env runs the split words and then its own later arguments as one command, and runs no shell:
+  // ; | > in the text are words. \c and a # that starts a word end the text; quotes group.
+  ['GA58', "env -S 'git reset' --hard", 'Bash', 'coder', 5],
+  ['GA59', "env -S 'git stash' drop", 'Bash', null, 11],
+  ['GA60', "env -S 'git checkout' -- .", 'Bash', null, 7],
+  ['GA61', "env -S 'git commit -m >' --no-verify", 'Bash', 'runner', 13],
+  ['GA62', "env -S 'git reset > --hard'", 'Bash', 'coder', 5],
+  ['GA63', "env -S 'git push' --force origin main", 'Bash', null, 1],
+  ['GA64', "env -S 'git push' origin +main", 'Bash', null, 1],
+  ['GA65', "env -S 'git reset ; --hard'", 'Bash', 'coder', 5],
+  ['GA66', "env -S 'git reset\\c --soft' --hard", 'Bash', 'coder', 5],
+  ['GA67', "env -S 'git reset #--soft' --hard", 'Bash', 'coder', 5],
+  ['GA68', "env -S 'git reset\\c --hard' --soft", 'Bash', 'coder', 'allow'], // \c drops --hard
+  ['GA69', 'env -S "git push \'-f\'"', 'Bash', null, 1],
+  ['GA70', "env -S 'git \"push\" \"-f\"'", 'Bash', null, 1],
+  ['GA71', "env -S 'git reset' \"$F\"", 'Bash', 'coder', 19],
+  ['GA72', "env -S 'git reset' --hard", 'PowerShell', 'coder', 5],
+  // env reads options past a long run; past the cap the guard refuses. An expansion where env reads
+  // options, its -S text, or the command word of a split string fails closed under rule 19 on a line
+  // that names git, whatever it holds: it may be -S itself.
+  ['GA73', `env ${'-i '.repeat(70)}-S 'git reset --hard'`, 'Bash', 'coder', 5],
+  ['GA74', `env ${'-uX '.repeat(300)}-S 'git reset' --hard`, 'Bash', 'coder', 19], // past the cap: refused
+  ['GA75', `X=-i; env "$X" -S 'git reset' --hard`, 'Bash', 'coder', 19],
+  ['GA76', `X=-i; env "$X" -S 'git stash' drop`, 'Bash', null, 19],
+  ['GA77', `X=-i; env "$X" -S 'git checkout' -- .`, 'Bash', null, 19],
+  ['GA78', `X=-i; env "$X" -S 'git commit -m x' --no-verify`, 'Bash', 'runner', 19],
+  ['GA79', `X=-u; env "$X" Y -S 'git reset' --hard`, 'Bash', 'coder', 19],
+  ['GA80', `env "$X" -S 'git status' --short`, 'Bash', 'coder', 19], // over-deny by design: $X could be anything env reads
+  ['GA81', `X=-S; env "$X" 'git reset' --hard`, 'Bash', 'coder', 19],
+  ['GA82', `env "$X" 'git stash' drop`, 'Bash', null, 19],
+  ['GA83', `env -i "$X" 'git checkout' -- .`, 'Bash', null, 19],
+  ['GA84', `X=-S; env "$X" 'git commit -m x' --no-verify`, 'Bash', 'runner', 19],
+  ['GA85', `env -S "$X" 'git reset' --hard`, 'Bash', 'coder', 19],
+  ['GA86', `env --split-string="$X" 'git reset' --hard`, 'Bash', 'coder', 19],
+  ['GA87', "X=-S env -S '${X}' 'git reset' --hard", 'Bash', 'coder', 19],
+  ['GA88', "env -S '${G} reset' --hard; git status", 'Bash', 'coder', 19], // env's own expansion as the command word
+  ['GA89', "env -S 'git status ${X}'", 'Bash', 'coder', 'allow'], // an expansion among the arguments is only opaque
+  ['GA90', `env -u "$X" -C "$D" -S 'git status'`, 'Bash', 'coder', 19], // over-deny by design: quoting is not recorded
+  ['GA91', `env GIT_DIR="$D" -S 'git status'`, 'Bash', 'coder', 19], // over-deny by design: an assignment's value
+  ['GA92', `env -- "$X" 'git reset' --hard`, 'Bash', 'coder', 'allow'], // past --, a command word: ADR 0035's tests, as before
+  ['GA93', `env "$X" foo`, 'Bash', 'coder', 'allow'], // no git on the line: rule 19's gate
+  // An unquoted expansion in an option's value is split by the shell first and can carry -S: any
+  // expansion before env's command word makes it unknown.
+  ['GA94', `X='Y -S'; env -u $X 'git reset' --hard`, 'Bash', 'coder', 19],
+  ['GA95', `X='. -S'; env -C $X 'git reset' --hard`, 'Bash', 'coder', 19],
+  ['GA96', `env --chdir $X 'git stash' drop`, 'Bash', null, 19],
+  ['GA97', `env --unset $X 'git commit -m x' --no-verify`, 'Bash', 'runner', 19],
+  ['GA98', `env -C $(echo . -S) 'git reset' --hard`, 'Bash', 'coder', 19],
+  ['GA99', `X='x git'; env A=$X reset --hard`, 'Bash', 'coder', 19], // an assignment split into the command
+  ['GA100', `env -C "$D" git status`, 'Bash', 'coder', 19], // over-deny by design: a quoted value
+  ['GA101', `env GIT_DIR="$D" git status`, 'Bash', 'coder', 19], // over-deny by design
+  ['GA102', `env -S 'git log' "$X"`, 'Bash', 'coder', 'allow'], // after the command word: an argument
 ];
 for (const [id, command, tool, agent, expect] of GA) guardCase(id, { command, tool, agent }, expect);
 

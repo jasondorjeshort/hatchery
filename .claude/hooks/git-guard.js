@@ -140,10 +140,11 @@ const isRunner = (w) => RUNNERS.has(base(w)) || /scriptblock\]::create/i.test(w)
 // A runner wherever it stands in its command (ADR 0035, sibling 2).
 const SCRIPT_MAKER = (w) => /scriptblock\]::create$|\.(addscript|invokescript|newscriptblock|expandstring)$/i.test(w);
 // A command that runs text: a runner as its command word or after a wrapper (sudo bash -c, xargs sh
-// -c, Start-Process powershell), a script-block maker anywhere in it, or PowerShell's dot operator.
-// As a plain argument a runner is only a word.
+// -c, Start-Process powershell), a script-block maker anywhere in it, PowerShell's dot operator, or
+// an env with a split string (envRuns), since what it runs (env -S 'sh -e') can read other text. As
+// a plain argument a runner is only a word.
 function runsText(c) {
-  if (c.dot || c.words.some(SCRIPT_MAKER)) return true;
+  if (c.dot || c.words.some(SCRIPT_MAKER) || envRuns(c).length > 0) return true;
   let k = 0;
   while (k < c.words.length && isEnvAssign(c.words[k])) k++;
   if (k >= c.words.length) return false;
@@ -866,9 +867,143 @@ function startProcessCommand(c) {
 const rebaseExecs = (c) => invocations(c, '.').filter((i) => i.sub === 'rebase')
   .flatMap((i) => [...(i.every['-x'] || []), ...(i.every['--exec'] || [])]).filter((t) => typeof t === 'string');
 
+// env -S <text>, -S<text> (also at the end of a short cluster) and --split-string[=]<text> (any prefix
+// from --s, as getopt takes it). GNU env splits the text and puts its words in its own argument list
+// where the option stood, then goes on reading options there; the first word that is not an option
+// (after a lone - and NAME=value words) is the command, and every word after it, the split ones and
+// those that followed the -S value on the line, is that command's argument. So env -S 'git reset'
+// --hard runs git reset --hard. -u, -C and -a take a value, the rest of their cluster or the next word
+// (-uS unsets S); so do --unset, --chdir and --argv0 without =.
+const SPLIT_LONG = /^--s(p(l(i(t(-(s(t(r(i(n(g)?)?)?)?)?)?)?)?)?)?)?(=|$)/;
+const VALUE_LONG = /^--(u(n(s(e(t)?)?)?)?|c(h(d(i(r)?)?)?)?|a(r(g(v(0)?)?)?)?)$/;
+const KEYWORDS = new Set(['then', 'do', 'else', 'if', 'elif', 'while', 'until', '!']);
+// The words env makes of a split string, as GNU env does (coreutils env.c): whitespace, and \_ outside
+// double quotes, separate words; '...' keeps every character but \\ and \'; "..." keeps whitespace;
+// \" \# \$ \' \\ are the character, \f \n \r \t \v control characters, \_ a space inside "..."; \c
+// outside "..." and a # that starts a word end the text; ${NAME} is env's own expansion, unknown here
+// (SUBST, the word opaque). ; | > & and the like are plain words: env runs no shell.
+// Text env would refuse (an open quote, a bad escape) is read as far as it goes; reading it only errs
+// toward a deny. { words, opaque }.
+function splitString(s) {
+  const words = [];
+  const opaque = [];
+  let cur = '';
+  let started = false;
+  let op = false;
+  let sq = false;
+  let dq = false;
+  const end = () => { if (started) { words.push(cur); opaque.push(op); } cur = ''; started = false; op = false; };
+  const add = (ch) => { cur += ch; started = true; };
+  const CTL = { f: '\f', n: '\n', r: '\r', t: '\t', v: '\v' };
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (sq) {
+      if (ch === '\'') sq = false;
+      else if (ch === '\\' && (s[i + 1] === '\\' || s[i + 1] === '\'')) add(s[++i]);
+      else add(ch);
+      continue;
+    }
+    if (ch === SUBST) { add(ch); op = true; continue; }
+    if (/[ \t\n\v\f\r]/.test(ch)) { if (dq) add(ch); else end(); continue; }
+    if (ch === '\'' && !dq) { sq = true; started = true; continue; }
+    if (ch === '"') { dq = !dq; started = true; continue; }
+    if (ch === '#' && !dq && !started) break;
+    if (ch === '$') {
+      const m = /^\$\{[A-Za-z_][A-Za-z0-9_]*\}/.exec(s.slice(i));
+      if (m) { add(SUBST); op = true; i += m[0].length - 1; continue; }
+      add(ch);
+      continue;
+    }
+    if (ch === '\\') {
+      const n = s[++i];
+      if (n === undefined) break;
+      if (n === '_') { if (dq) add(' '); else end(); continue; }
+      if (n === 'c' && !dq) break;
+      add(CTL[n] || n);
+      continue;
+    }
+    add(ch);
+  }
+  end();
+  return { words, opaque };
+}
+// What the env word at e of w runs when its options hold a split string: [] (no split string, or no
+// command), [{ words, opaque }], [{ capped: true }] or [{ unknown: true }]. o: the words' opacity.
+// What env runs cannot be known, so the reading fails closed (unknown, which rule 19 refuses on a line
+// that names git), when an expansion or substitution stands anywhere before env's command word: an
+// option, an option's value (an unquoted one is split first and can carry -S; the parser does not
+// record quoting, so -C "$D" is refused too), a -S text, a word a split text makes there (env's own
+// ${NAME} included), a NAME=value word (split the same way), or the command word of a split string.
+// One among the command's arguments is only an opaque word; one after -- is the command word, left to
+// ADR 0035's tests. More than ENV_STEPS words read (a long run of options) fails closed too: capped.
+const ENV_STEPS = 256;
+function envRun(w, o, e) {
+  let args = w.slice(e + 1);
+  let opq = o.slice(e + 1);
+  let split = false;
+  let j = 0;
+  for (let steps = 0; j < args.length; steps++) {
+    if (steps >= ENV_STEPS) return [{ capped: true }];
+    const a = args[j];
+    if (a === '--') { j++; break; }
+    if (opq[j] && !isEnvAssign(a)) return [{ unknown: true }];
+    if (!a.startsWith('-') || a === '-') break;
+    let val = null; // [text, opaque]
+    let next = j + 1;
+    if (SPLIT_LONG.test(a)) {
+      if (a.includes('=')) val = [a.slice(a.indexOf('=') + 1), opq[j]];
+      else { val = [args[j + 1], opq[j + 1]]; next = j + 2; }
+    } else if (VALUE_LONG.test(a)) next = j + 2;
+    else if (!a.startsWith('--')) {
+      for (let i = 1; i < a.length; i++) {
+        if ('uCa'.includes(a[i])) { if (i === a.length - 1) next = j + 2; break; }
+        if (a[i] === 'S') {
+          if (i === a.length - 1) { val = [args[j + 1], opq[j + 1]]; next = j + 2; } else val = [a.slice(i + 1), opq[j]];
+          break;
+        }
+      }
+    }
+    if (next === j + 2 && opq[j + 1]) return [{ unknown: true }]; // the option's value, or its -S text
+    if (val === null) { j = next; continue; }
+    if (typeof val[0] !== 'string') return []; // -S with no text: env refuses
+    if (val[1]) return [{ unknown: true }];
+    const sp = splitString(val[0]);
+    split = true;
+    args = sp.words.concat(args.slice(next));
+    opq = sp.opaque.concat(opq.slice(next));
+    j = 0;
+  }
+  if (args[j] === '-') j++;
+  for (; j < args.length && isEnvAssign(args[j]); j++) if (opq[j]) return [{ unknown: true }];
+  if (!split) return [];
+  if (j >= args.length) return [];
+  if (opq[j]) return [{ unknown: true }];
+  return [{ words: args.slice(j), opaque: opq.slice(j) }];
+}
+// What every env in c runs from a split string (envRun): an env that runs as a command, the command
+// word after NAME=value words and keywords, or a word after a wrapper (sudo env -S, nice env -S).
+function envRuns(c) {
+  const w = c.words;
+  const o = c.opaque || w.map(() => false);
+  let k = 0;
+  while (k < w.length && (isEnvAssign(w[k]) || KEYWORDS.has(w[k]))) k++;
+  if (k >= w.length || !WRAPPERS.has(base(w[k]))) return [];
+  const out = [];
+  for (let e = k; e < w.length; e++) {
+    if (o[e] || base(w[e]) !== 'env') continue;
+    out.push(...envRun(w, o, e));
+  }
+  return out;
+}
+// A word as a shell line would hold it: quoted unless plain; SUBST shown as ${...}.
+const shellWord = (x) => {
+  const t = x.split(SUBST).join('${...}');
+  return /^[A-Za-z0-9_@%+=:,./-]+$/.test(t) ? t : `'${t.replace(/'/g, '\'\\\'\'')}'`;
+};
+
 // Every command the line runs, with the directory each runs in. Quoted text and heredoc bodies
 // are read as commands too when a runner word appears (sh -c, eval, | bash, powershell -Command,
-// [scriptblock]::Create), and the command of every git rebase --exec or -x always. Text still
+// [scriptblock]::Create), and the command of every git rebase --exec or -x and of every env -S always. Text still
 // unread past the depth limit becomes one command marked tooDeep, which decide denies (rule 19).
 // levels: how many levels of held text below this one are read (three for a tool call's line).
 // held: the text is an argument of a command word that is an expansion, read as a shell would
@@ -905,7 +1040,15 @@ function commandsOf(command, dialect, cwd, levels = 3, held = false) {
   let pending = [];
   let texts = 0; // ids of held texts
   const queue = (p, hidden, level, id) => {
-    if (runner(p.commands)) for (const text of p.data) pending.push({ text, dialects: ['bash', 'powershell'], hidden, id: ++texts });
+    // The id each data string is read under, so env -S text that is one of them keys the same command.
+    const dataId = new Map();
+    if (runner(p.commands)) {
+      for (const text of p.data) {
+        const n = ++texts;
+        if (!dataId.has(text)) dataId.set(text, n);
+        pending.push({ text, dialects: ['bash', 'powershell'], hidden, id: n });
+      }
+    }
     // A runner that joins its arguments runs them as one line (eval "git reset" --hard): read joined.
     for (const c of p.commands) {
       const text = joinedText(c);
@@ -914,8 +1057,38 @@ function commandsOf(command, dialect, cwd, levels = 3, held = false) {
     const started = p.commands.map(startProcessCommand).filter(Boolean);
     for (const c of started) { c.level = level; if (id !== undefined) c.seq = `${id}\0started\0${c.text}`; }
     cmds.push(...started);
+    // What an env in c runs from a split string (envRuns): one command, the words env makes and those
+    // after the -S value, judged as it stands, as a Start-Process command is; never a shell line. It
+    // keeps this text's hidden (env runs it, not git) and level. One whose text is one of the data
+    // strings here takes that string's id, so a git command in both counts once (rule 20's shared
+    // line). What it runs in turn is read as a parsed command's would be: its words as data when it
+    // runs text, a joining runner's line, a rebase command, and an env -S in it, as many times as the
+    // levels (past them, it fails closed).
+    const envCommands = (c, nest) => {
+      for (const r of envRuns(c)) {
+        // Too many options or readings to follow (envRun's cap), or env -S nested past the levels: refused.
+        if (r.unknown) {
+          cmds.push({ words: [SUBST], opaque: [true], text: c.text, stdin: [], fromData: true, envUnknown: true, level, seq: `${++texts}\0env\0${c.text}` });
+          continue;
+        }
+        const text = r.capped ? c.text : r.words.map(shellWord).join(' ');
+        if (r.capped || nest >= levels) {
+          cmds.push({ words: [SUBST], opaque: [true], text, stdin: [], fromData: true, tooDeep: true, level: levels + 1 });
+          continue;
+        }
+        const e = { words: r.words, opaque: r.opaque, text, stdin: [], fromData: true, hidden, dialect: 'bash', level, seq: `${dataId.get(text) || ++texts}\0${text}` };
+        cmds.push(e);
+        const both = ['bash', 'powershell'];
+        if (runsText(e)) for (const t of r.words.slice(1)) pending.push({ text: t, dialects: both, hidden, subst: true, id: ++texts });
+        const joined = joinedText(e);
+        if (joined !== null) pending.push({ text: joined, dialects: both, hidden, subst: true, id: ++texts });
+        for (const t of rebaseExecs(e)) pending.push({ text: t, dialects: ['bash'], hidden: true, id: ++texts });
+        envCommands(e, nest + 1);
+      }
+    };
     for (const c of p.commands.concat(started)) {
       for (const text of rebaseExecs(c)) pending.push({ text, dialects: ['bash'], hidden: true, id: ++texts });
+      envCommands(c, 0);
     }
   };
   queue(top, false, 0);
@@ -1096,6 +1269,7 @@ const CW_WHY = {
   value: () => 'the line sets it from text that names git',
   group: () => 'its parenthesised group or substitution looks git up or names it',
   alone: () => 'nothing follows it to show what it runs',
+  env: () => 'env reads it as an option or splits it into the command it runs, so what runs cannot be seen',
   'as-if': (cw) => (cw.held ? `read as a shell, its own text would be refused (${cw.prefix})`
     : `read as git, what follows would be refused (${cw.prefix})`),
 };
@@ -1209,6 +1383,7 @@ function heldRefusal(args, dir, shellEnv, ctx, line, levels) {
 }
 function heldCommandRefusal(cmd, dir, shellEnv, ctx, line, levels) {
   if (cmd.tooDeep) return { as: 19, prefix: HELD_DEEP };
+  if (cmd.envUnknown) return { as: 19, prefix: `unexpanded argument: ${CW_WHY.env()}` };
   for (const r of invocations(cmd, dir)) {
     r.shellEnv = shellEnv;
     const rule = RULES.find((ru) => ru.n !== 20 && ru.test(r, ctx));
@@ -1246,6 +1421,8 @@ function decide(command, dialect, agent, cwd, loaded) {
     });
     for (const inv of invocations(cmd, dir)) items.push({ inv: Object.assign(inv, { shellEnv: Object.assign({}, shellEnv) }) });
     if (cmd.tooDeep) { items.push({ inv: opaqueInv(dir, cmd.text, { tooDeep: true, seq: cmd.seq }) }); continue; }
+    // An expansion env reads as an option or a split string (envRun): refused by rule 19's gate alone.
+    if (cmd.envUnknown) { if (mentionsGit) items.push({ inv: opaqueInv(dir, cmd.text, { cw: { test: 'env' }, seq: cmd.seq }) }); continue; }
     // Rule 19's gate: an expansion in command position is judged only on a line that names git.
     const cw = mentionsGit ? commandWord(cmd, command) : null;
     if (!cw) continue;
