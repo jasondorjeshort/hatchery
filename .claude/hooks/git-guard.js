@@ -69,6 +69,7 @@ const VALUE_OPTS = {
   rebase: ['xsX', ['--exec', '--onto', '--strategy', '--strategy-option']],
   worktree: ['bB', ['--reason']],
   config: ['f', ['--file', '--blob', '--type', '--default', '--comment']],
+  replay: ['', ['--onto', '--advance', '--revert', '--ref', '--ref-action']],
 };
 // Per subcommand, the long flags the rules look for. git accepts any unambiguous prefix of a long
 // option, from one letter after the dashes (--h for --hard, --m for push --mirror), so every prefix
@@ -95,7 +96,8 @@ const GUARDED_LONG = {
 };
 // Subcommands that create commits (rule 4), and those whose arguments must be visible (rule 19).
 // Of them, the three that integrate another branch are judged by git.integrate (integrateLimits).
-const COMMIT_SUBS = new Set(['commit', 'merge', 'pull', 'cherry-pick', 'revert', 'am', 'rebase']);
+// replay writes commits and is judged by git.commit; the refs it moves are rule 12's.
+const COMMIT_SUBS = new Set(['commit', 'merge', 'pull', 'cherry-pick', 'revert', 'am', 'rebase', 'replay']);
 const INTEGRATE_SUBS = new Set(['pull', 'merge', 'rebase']);
 const DESTRUCTIVE = new Set(['push', 'send-pack', 'reset', 'checkout', 'switch', 'restore', 'clean', 'branch',
   'worktree', 'stash', 'config', 'reflog', ...COMMIT_SUBS]);
@@ -691,7 +693,7 @@ const RULES = [
         if (integrating && whoApart) {
           return `Under .claude/hooks/policy.json the subagents that pull, merge or rebase (git.integrate) are: ${listOf(c.subagents)}. Leave the integration to the main session and report.`;
         }
-        return `Under .claude/hooks/policy.json the subagents that make commits (${whoApart ? 'commit, cherry-pick, revert, am' : 'commit, merge, pull, cherry-pick, revert, am, rebase'}) are: ${listOf(c.subagents)}. Describe the change in your report so it can be committed.`;
+        return `Under .claude/hooks/policy.json the subagents that make commits (${whoApart ? 'commit, cherry-pick, revert, am, replay' : 'commit, merge, pull, cherry-pick, revert, am, rebase, replay'}) are: ${listOf(c.subagents)}. Describe the change in your report so it can be committed.`;
       }
       if (c.protectedBranches.length === 0) return false;
       const b = currentBranch(inv.dir);
@@ -754,8 +756,11 @@ const RULES = [
   {
     n: 12, prefix: 'history rewrite',
     advice: 'History rewrites and ref surgery are for the user; ask first.',
-    test: ({ sub, args, opaque }) => ['filter-branch', 'filter-repo', 'update-ref'].includes(sub) ||
+    test: ({ sub, args, values, opaque }) => ['filter-branch', 'filter-repo', 'update-ref'].includes(sub) ||
       (sub === 'replace' && !listsReplaceRefs(args, opaque)) ||
+      // replay moves the branches its range, --advance, --revert or --contained name, not the current
+      // one, so rule 4's branch test cannot see them; --ref-action=print only prints update-ref lines.
+      (sub === 'replay' && values['--ref-action'] !== 'print') ||
       (sub === 'reflog' && ['expire', 'delete'].includes(positionals(args)[0])),
   },
   {

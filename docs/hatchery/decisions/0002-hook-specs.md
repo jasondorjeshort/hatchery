@@ -126,7 +126,7 @@ unreadable branch match no pattern list but `*`.
 | 1 | `push` or `send-pack` with `--force`, `--force=...`, `-f` or `+<refspec>`; or `--force-with-lease`/`--force-if-includes` unless `git.push.forceWithLease` lists patterns matching every target of a `push` | `force push` |
 | 2 | `push` or `send-pack` with `--mirror` or `--prune`; or `--delete`, `-d` or `:<ref>`, unless every deleted branch matches `git.branchDelete.branches` and, when `requireMergedPr`, GitHub shows a merged PR from it | `remote branch deletion` |
 | 3 | `push` or `send-pack` from the main session when `git.push.mainSession` is false; from a subagent not allowed by `git.push.subagents`; from an allowed subagent when `git.push.branches` is not `["*"]` and some target matches none of them | `push not permitted for this caller` |
-| 4 | `commit`, `cherry-pick`, `revert` or `am` from a subagent not allowed by `git.commit.subagents`, or on a current branch matching `git.commit.protectedBranches`; `pull`, `merge` or `rebase` the same under `git.integrate`, each of whose keys left `null` (the default) takes `git.commit`'s value, so by default all seven are judged alike; none with `--abort` or `--quit`. The advice is the base's until a project sets the deciding `git.integrate` key apart; a commit refused on a branch the caller may integrate adds that a merge or rebase in progress there ends with `git merge --continue` or `git rebase --continue` | `commit not permitted for this caller` |
+| 4 | `commit`, `cherry-pick`, `revert`, `am` or `replay` from a subagent not allowed by `git.commit.subagents`, or on a current branch matching `git.commit.protectedBranches`; `pull`, `merge` or `rebase` the same under `git.integrate`, each of whose keys left `null` (the default) takes `git.commit`'s value, so by default all eight are judged alike (`replay` writes commits and is never judged by `git.integrate`; the refs it moves are rule 12's); none with `--abort` or `--quit`. The advice is the base's until a project sets the deciding `git.integrate` key apart; a commit refused on a branch the caller may integrate adds that a merge or rebase in progress there ends with `git merge --continue` or `git rebase --continue` | `commit not permitted for this caller` |
 | 5 | `reset` with `--hard` or `--merge` | `destructive reset` |
 | 6 | `clean` without `-n` or `--dry-run` | `git clean deletes untracked files` |
 | 7 | `checkout` whose pathspec (words after `--`, else the last argument) covers the whole tree: `.`, `./.`, `*`, `:/`, `:(top)`, or a path that `..` walks back to the start (`src/..`, `..`) | `whole-tree checkout discards edits` |
@@ -134,7 +134,7 @@ unreadable branch match no pattern list but `*`.
 | 9 | `branch` with `-D`, or a delete flag and a force flag, unless the branches pass the rule-2 test | `forced branch delete` |
 | 10 | `rebase` with `-i`, `--interactive` or `--interactive=...` | `interactive rebase is unsupported here` |
 | 11 | `stash` whose first positional is `drop` or `clear` | `stash drop/clear is unrecoverable` |
-| 12 | `filter-branch`, `filter-repo`, `update-ref`, `replace` unless it is `-l` or `--list` with at most one pattern and no opaque argument (a listing), or `reflog expire`/`delete` | `history rewrite` |
+| 12 | `filter-branch`, `filter-repo`, `update-ref`, `replace` unless it is `-l` or `--list` with at most one pattern and no opaque argument (a listing), `reflog expire`/`delete`, or `replay` unless its last `--ref-action` is `print` (it moves the branches its range, `--advance`, `--revert` or `--contained` name, which rule 4's current-branch test cannot see; printed lines reach a ref only through `update-ref`; on a git older than `--ref-action`, which printed by default and refuses the option, every replay is denied) | `history rewrite` |
 | 13 | `--no-verify` on `commit`, `push`, `merge`, `pull`, `rebase`, `am`, `cherry-pick` or `revert`; `commit -n` (`push -n` is `--dry-run` and allowed) | `hooks bypass` |
 | 14 | any `GIT_CONFIG`, `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM` or `GIT_CONFIG_PARAMETERS` assignment in the line (prefix, `export` or `$env:`); `core.hooksPath`, `include.*` or `includeIf.*.path` set by `-c`, `--config-env` or `GIT_CONFIG_KEY_n`; `git config` writing `include.path`/`includeIf.*.path`, or unsetting `core.hooksPath` or setting it to anything but `git.hooksPath` (null: any value). A read allows. | `hooks path override` |
 | 15 | `alias.*` set by `-c`, `--config-env` or `GIT_CONFIG_KEY_n`, or `git config alias.<x> <value>` | `git alias definition` |
@@ -209,8 +209,9 @@ malformed and absent policy files (GF07 and GF08 a malformed `git.integrate`); G
 `git.integrate` entry (a subagent's `pull`, `merge --ff-only`, `merge`, `rebase` and their
 `--continue` allowed on `main` under the task-branches example while `commit`, `cherry-pick`,
 `revert` and `am` stay denied there; the default's behaviour and wording with no key set; each key
-set apart); GP one command set under the Hatchery policy, no policy, and
-the two examples, in scratch repositories on `main` and on `task/T1`, which shows the absent file
+set apart; `git replay` judged by `git.commit`, never `git.integrate`, and as rule 12's for every
+caller unless it only prints); GP one command set under the Hatchery policy, no policy, and the
+two examples, in scratch repositories on `main` and on `task/T1`, which shows the absent file
 behaving as the
 Hatchery one. LIVE01 to LIVE04 check that the repository's own `policy.json` and the examples
 load and that the harness's Hatchery fixture equals the loader's defaults; LIVE05 and LIVE06 that

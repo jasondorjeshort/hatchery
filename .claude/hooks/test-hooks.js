@@ -1221,7 +1221,9 @@ for (const [n, command, agent, cwd, want] of GP) {
 // git.integrate (rule 4): pull, merge and rebase judged apart from commit. GI01 to GI16 under the
 // task-branches example (any subagent integrates on main, none commits there); GI20 to GI23 with
 // main protected and no integrate key, the base's behaviour and wording; GI30 to GI34 with one key
-// of the entry set apart. [id, command, agent, cwd, policy, policyName, expect, extra]
+// of the entry set apart; GI35 to GI44 git replay, judged by git.commit under rule 4 (never by
+// git.integrate) and, unless it only prints its update-ref lines, rule 12's for every caller.
+// [id, command, agent, cwd, policy, policyName, expect, extra]
 {
   const BASE_ON_MAIN = 'Subagents do not make commits on main; work on your own branch.';
   const reasonIs = (want) => (d) => d.reason.endsWith(`\`. ${want}`) || `reason should end with ${JSON.stringify(want)}`;
@@ -1259,6 +1261,19 @@ for (const [n, command, agent, cwd, want] of GP) {
     ['GI33', 'git rebase origin/main', 'general-purpose', repoMain, integrateBranch, 'integrate.protectedBranches main', 4,
       reasonIs('Subagents do not pull, merge or rebase on main (git.integrate); work on your own branch.')],
     ['GI34', 'git commit -m x', 'general-purpose', repoMain, integrateBranch, 'integrate.protectedBranches main', 'allow'],
+    ['GI35', 'git replay --onto origin/main origin/main..main', 'coder', repoTask, POLICIES.hatchery, 'hatchery', 4,
+      reasonHas('(commit, merge, pull, cherry-pick, revert, am, rebase, replay) are: runner.')],
+    // git.integrate neither allows nor refuses it: integrate.subagents runner, commit any.
+    ['GI36', 'git replay --onto origin/main origin/main..main', 'general-purpose', repoTask, integrateWho, 'integrate.subagents runner', 12],
+    ['GI37', 'git replay --ref-action=print --onto origin/main origin/main..main', 'general-purpose', repoMain, protectMain, 'main protected, no integrate key', 4, reasonIs(BASE_ON_MAIN)],
+    ['GI38', 'git replay --ref-action=print --onto origin/main origin/main..main', 'general-purpose', repoMain, tb, 'task-branches', 4,
+      reasonHas(BASE_ON_MAIN)], // integrating on main is allowed there; replay is not an integration
+    ['GI39', 'git replay --advance main topic', null, repoTask, tb, 'task-branches', 12], // the main session too
+    ['GI40', 'git replay --ref-action=print --onto origin/main origin/main..main', 'runner', repoTask, integrateWho, 'integrate.subagents runner', 'allow'],
+    ['GI41', 'git replay --ref-action print --advance main topic', null, repoTask, tb, 'task-branches', 'allow'],
+    ['GI42', 'git replay --ref-a=print --contained --onto origin/main origin/main..topic', null, repoTask, tb, 'task-branches', 'allow'],
+    ['GI43', 'git replay --ref-action=$M --onto origin/main origin/main..main', 'runner', repoTask, integrateWho, 'integrate.subagents runner', 12],
+    ['GI44', 'git replay --ref-action=print --onto origin/main origin/main..main', 'general-purpose', repoMain, integrateBranch, 'integrate.protectedBranches main', 'allow'],
   ];
   for (const [id, command, agent, cwd, policy, policyName, expect, extra] of GI) guardCase(id, { command, agent, cwd, policy, policyName }, expect, extra);
 }
