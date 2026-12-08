@@ -55,7 +55,8 @@
 // (ADR 0027); group PS is the policy-schema
 // compatibility check (PS1 reads this repository's policy.schema.json, ADR 0013); group TP is the
 // template check (ADR 0031) and group WK the workshop skill's check.js and post-edit-nested.js, both
-// on scratch repositories past TP1; the line
+// on scratch repositories past TP1, in WK12 the gate the three gated skills share and in WK13 and
+// WK14 the status pass's order and guards (ADR 0037); the line
 // above the totals lists the groups that ran. Exit codes: 0 all pass (a
 // SKIP is not a failure), 1 any failure, 2 usage error.
 'use strict';
@@ -4530,6 +4531,42 @@ function templateCheck(root) {
       report('WK05', 'check.js: a clone at hatchery/ with a hatchery remote fails the gate', r.code === 1 && r.out === want, `exit ${r.code}, err ${r.err}`, r.out);
     }
   }
+  // WK12: the three gated skills carry one gate (ADR 0037, item 1; 0037-downstream-contract.md
+  // section 1): the first fenced block under "## The gate" is the same bytes in each SKILL.md.
+  if (selected('WK12')) {
+    const gateOf = (skill) => {
+      let text;
+      try { text = fs.readFileSync(path.join(HOOKS, '..', 'skills', skill, 'SKILL.md'), 'utf8').replace(/\r\n/g, '\n'); } catch (e) { return null; }
+      const m = /^## The gate\n[\s\S]*?^```[^\n]*\n([\s\S]*?)^```/m.exec(text);
+      return m && !/^## /m.test(text.slice(m.index + 1, m.index + m[0].length)) ? m[1] : null;
+    };
+    const gates = ['workshop', 'pull-from-downstream', 'push-to-downstream'].map((s) => [s, gateOf(s)]);
+    const ok = gates.every(([, g]) => g !== null && g === gates[0][1]);
+    report('WK12', 'the gate of workshop, pull-from-downstream and push-to-downstream is one fenced block, the same bytes in all three',
+      ok, `gates ${JSON.stringify(gates)}`);
+  }
+  // WK13: in the status pass's block, a worktree with uncommitted changes is judged in progress
+  // before merged and stale, the two states that offer a removal (0037-downstream-contract.md,
+  // section 6): a removal must never discard work that is not committed. A text check of the order.
+  if (['WK13', 'WK14'].some(selected)) {
+    let lines = [];
+    try {
+      const text = fs.readFileSync(path.join(HOOKS, '..', 'skills', 'push-to-downstream', 'SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
+      const blocks = [...text.matchAll(/^ *```[^\n]*\n([\s\S]*?)^ *```/gm)].map((m) => m[1]);
+      lines = (blocks.find((b) => b.includes('hatchery-update') && b.includes('merged; remove:')) || '').split('\n');
+    } catch (e) { /* lines stays empty: the case fails */ }
+    const at = (needle) => lines.findIndex((l) => l.includes(needle));
+    const dirty = at('elif [ -n "$dirty" ]'), merged = at('merged; remove:'), stale = at(' stale$nf');
+    report('WK13', 'push-to-downstream: an uncommitted change in the worktree reads in progress before merged and stale',
+      dirty >= 0 && merged > dirty && stale > dirty, `lines: dirty ${dirty}, merged ${merged}, stale ${stale}`);
+    // WK14: the two guards beside that order (section 6): a git status that fails is not clean, and
+    // stale (with its branch -D offer) needs the update's own commit at the tip.
+    const setter = lines.find((l) => /^\s*dirty="";/.test(l)) || '';
+    const staleLine = stale >= 0 ? lines[stale] : '';
+    report('WK14', 'push-to-downstream: a failed git status reads in progress (status failed); stale needs an Update from Hatchery tip',
+      setter.includes('|| dirty="status failed"') && staleLine.includes('[[ $sj == "Update from Hatchery"* ]]'),
+      `dirty line ${JSON.stringify(setter)}; stale line ${JSON.stringify(staleLine)}`);
+  }
 }
 
 // ---------- imports.js: the one @ import parser (group IM; ADR 0016, item 4) ----------
@@ -4616,8 +4653,8 @@ function templateCheck(root) {
         'FAIL docs/handoff/a.md: @missing.md resolves to docs/handoff/missing.md, which does not exist\n' +
         'FAIL docs/handoff/b.md: @../nope.md resolves to docs/nope.md, which does not exist\nclaude-check: 4 files, 3 FAIL\n'],
     ['CL15', 'imports outside the root: one info line, not counted toward 190, no FAIL', {
-      'CLAUDE.md': `@~/.claude/mine.md\nSee @../sibling/x.md.\n@.claude/agreement/a.md\n`, '.claude/agreement/a.md': lines(187) },
-      POLICIES.hatchery, 0, 'info: 2 imports outside the repository, not counted: ~/.claude/mine.md, ../sibling/x.md\nclaude-check: 2 files, 0 FAIL\n'],
+      'CLAUDE.md': `@~/.claude/mine.md\nSee @../other/x.md.\n@.claude/agreement/a.md\n`, '.claude/agreement/a.md': lines(187) },
+      POLICIES.hatchery, 0, 'info: 2 imports outside the repository, not counted: ~/.claude/mine.md, ../other/x.md\nclaude-check: 2 files, 0 FAIL\n'],
     ['CL16', 'a directory target is a FAIL (it loads nothing)', { 'CLAUDE.md': '# T\n@docs\n', 'docs/x.md': 'x\n' },
       POLICIES.hatchery, 1, 'FAIL CLAUDE.md: @docs resolves to docs, which is a directory\nclaude-check: 1 files, 1 FAIL\n'],
     // ADR 0030 item 7: structure still fails, a size only warns; the last line counts FAIL lines only.

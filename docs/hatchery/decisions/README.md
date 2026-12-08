@@ -2,18 +2,8 @@
 
 One file per decision: `NNNN-short-title.md`.
 
-Template:
-
-```
-# NNNN. Title
-
-Date: YYYY-MM-DD
-Status: proposed | accepted | superseded by NNNN | superseded in part by NNNN
-
-## Context
-## Decision
-## Consequences
-```
+Template: the `adr` skill's `template.md`. Status values:
+`proposed | accepted | superseded by NNNN | superseded in part by NNNN`.
 
 Decisions so far:
 
@@ -237,7 +227,7 @@ Decisions so far:
   list; the project's closing line checks the list and offers "list this checkout"; the add blocks
   never rewrite a line; not a promised surface; four defaults the owner can reverse. The exact edits to three skills and the check in
   [the sibling](0029-sibling-list-edits.md). Supersedes in part 0019 (item 4) and 0028. Superseded
-  in part by 0031 (the list's reader is the `workshop` skill's queue; "beside the workshop").
+  in part by 0031 (the list's reader is the `workshop` skill's queue; "beside the workshop") and 0037 (the file's name, the prefix).
 - [0030 Startup context](0030-startup-context.md): in the split shape `docs/HANDOFF.md` points
   at its streams instead of importing them: a marker line, then one generated line per stream (the
   backticked path and the stream's own `Summary: <state>; <clause>` line, four state words, an
@@ -270,7 +260,7 @@ Decisions so far:
   template is pushed from a session started in its own clone until two deferred changes are
   built. The edits and the three contracts in [the sibling](0031-template-edits.md). Supersedes
   in part 0002, 0016, 0017, 0019, 0026, 0028 and 0029; amends 0018. Superseded in part by 0034
-  (where the base is pushed from).
+  (where the base is pushed from) and 0037 (item 6: three gated skills, not one).
   [no-check: the skill, the check and the reference entry exist once the ADR is built]
 - [0034 The base is pushed from its workshop's sessions](0034-push-from-the-workshop.md): the two
   changes ADR 0031 deferred are built (rule 20 scans a nested repository under its own privacy
@@ -298,3 +288,7 @@ Decisions so far:
 - [0036 The push scan refuses what is personal, not what resembles it](0036-scan-refuses-what-is-personal.md):
   narrower `email`, `host`, `home` and `word` tests, `--message`, the scan's deny-log line; [sibling](0036-scan-tests.md).
   Supersedes in part 0018 (item 3's classes, when a `home` hit passes; the host lift key) and 0035.
+- [0037 Skills named by direction, and "downstream"](0037-downstream-skills-by-direction.md):
+  `pull-from-downstream` (the queue), `push-to-downstream` (a status pass; a wave on the owner's word, one `hatchery-update`
+  branch per project), "a downstream project" for "sibling", the list renamed; [sibling](0037-downstream-contract.md).
+  Supersedes in part 0029 and 0031.

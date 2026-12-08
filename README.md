@@ -89,7 +89,8 @@ no application code. What it does contain:
   Fable, coder and reviewer on Opus, tester and pusher on Sonnet, runner on Haiku).
 - `.claude/skills/`: the procedures (proposal, ADR, handoff, debug interface, finding, commit,
   brief, decant, update-from-hatchery, adopt-hatchery, carry-back, triage, brainstorm), loaded on demand;
-  and `workshop`, the base's own side, which runs only in a base's workshop (below).
+  and three that are the base's own side and run only in a base's workshop (below): `workshop`,
+  `pull-from-downstream` and `push-to-downstream`.
 - `.claude/hooks/` and `.claude/statusline.js`: a status line showing the 5-hour and weekly plan
   meters, a gate that refuses new subagents at 50%, a guard against destructive git, and a post-edit check on
   documentation conventions.
@@ -144,10 +145,14 @@ directory. To build one:
    practice like any existing project.
 4. Load the `workshop` skill there and do its set-up.
 
-The `workshop` skill is then the procedure: how a change to the base is built under `hatchery/`
-and pushed, how a project's carry-back branch is landed or declined, and how a project's idea for
-the base is filed. What a workshop is: [`docs/hatchery/reference/workshop.md`](docs/hatchery/reference/workshop.md);
-the decision: [`docs/hatchery/decisions/0031-template-and-workshop.md`](docs/hatchery/decisions/0031-template-and-workshop.md).
+Three skills are then the procedure. `workshop`: how a change to the base is built under
+`hatchery/` and pushed. `pull-from-downstream`: what the projects that take the base send it, how a
+project's carry-back branch is landed or declined, and how a project's idea for the base is filed.
+`push-to-downstream`: how far each project is behind the base and, when you say so for that round,
+the base's update prepared on a branch in each project for its own session to merge; it pushes
+nothing. What a workshop is: [`docs/hatchery/reference/workshop.md`](docs/hatchery/reference/workshop.md);
+the decisions: [`docs/hatchery/decisions/0031-template-and-workshop.md`](docs/hatchery/decisions/0031-template-and-workshop.md)
+and [`docs/hatchery/decisions/0037-downstream-skills-by-direction.md`](docs/hatchery/decisions/0037-downstream-skills-by-direction.md).
 A fork that develops the base in place, without a workshop, removes the `template` key from
 `.claude/hooks/fitness.json`, since the check `TP1 template` fails as soon as this repository
 tracks working state.

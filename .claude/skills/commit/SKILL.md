@@ -76,6 +76,10 @@ in the base) runs `git pull --rebase origin <branch>`; a conflict on the handoff
 rewriting the file with the `handoff` skill (a conflict in the generated map's lines: take either
 side, run `node .claude/hooks/handoff-map.js`), any other goes back to whoever wrote the hunk; then
 a fresh pusher. Note the stop in the handoff's Now: it may mean a parallel session; the switch is ADR 0015's, on the day one opens.
+
+A skill's name is not a request to push: "push to downstream" names the `push-to-downstream`
+skill, which runs no `git push`.
+
 The brief:
 
 ```
