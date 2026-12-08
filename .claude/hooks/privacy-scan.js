@@ -15,7 +15,7 @@
 //   node .claude/hooks/privacy-scan.js --text <file> [--json]
 //   node .claude/hooks/privacy-scan.js --message <file> [--json]
 // --message is for a commit message file (ADR 0036 item 5): the file is one message, so its trailer
-// block and a sibling line's name token pass as in a pushed commit; a tracked file, or text for gh,
+// block and a downstream line's name token pass as in a pushed commit; a tracked file, or text for gh,
 // takes --text. It takes no other mode, ref or remote option.
 // Refs default to HEAD; the remote to the one git would pick for a plain push (it must be a
 // configured remote; a URL or path is "no remote"). The repository is the current directory.
@@ -414,7 +414,7 @@ function hostTokens(text) {
 // The hits in one line of text, appended to out. opts.transcript: run the transcript class.
 // opts.policyLine: an added line of POLICY_PATH, where a listed identity's address passes.
 // opts.trailer: a line of a commit message's trailer block, where SESSION_TRAILER is no session hit.
-// opts.exempt: [start, end) of a sibling's name token (siblingToken), where a clone literal passes.
+// opts.exempt: [start, end) of a downstream line's name token (downstreamToken), where a clone literal passes.
 function lineHits(text, where, commit, c, out, opts) {
   const add = (cls, match, key, noLift) => push(out, c, cls, where, commit, match, key, undefined, noLift);
   for (const { addr, before } of addresses(text)) if (!emailOk(addr, before, c, opts.policyLine === true)) add('email', addr);
@@ -481,16 +481,16 @@ function diffPath(l) {
   return rest.slice(rest.length - (rest.length - 5) / 2);
 }
 
-// The lines ADRs 0019 and 0028 promise to siblings, each naming a sibling's repository in group 1
+// The lines ADRs 0019 and 0028 promise to downstream projects, each naming a downstream project's repository in group 1
 // (ADR 0031 section 4), anchored and in full; the decline's reason after the name stays scanned.
-const SIBLING_LINES = [
+const DOWNSTREAM_LINES = [
   ['Carry-back: ', /^Carry-back: (\S+) carry-back\/\S+ at [0-9a-f]{40}$/],
   ['Carry-back declined: ', /^Carry-back declined: (\S+) carry-back\/\S+ at [0-9a-f]{40}: /],
   ['Base-idea: ', /^Base-idea: (\S+) docs\/ideas\/\S+$/],
 ];
-// The name token of a sibling line as [start, end), or null.
-function siblingToken(l) {
-  for (const [pre, re] of SIBLING_LINES) { const m = re.exec(l); if (m) return [pre.length, pre.length + m[1].length]; }
+// The name token of a downstream line as [start, end), or null.
+function downstreamToken(l) {
+  for (const [pre, re] of DOWNSTREAM_LINES) { const m = re.exec(l); if (m) return [pre.length, pre.length + m[1].length]; }
   return null;
 }
 
@@ -726,7 +726,7 @@ function computePush(g, refs, remote, pre, c) {
     personHits(k.cn, k.ce, `${s7} committer`, k.sha, c, hits, true);
     const trailers = new Set(trailerBlock(k.message));
     k.message.forEach((l, i) => lineHits(l, `${s7} message`, k.sha, c, hits,
-      { transcript: true, trailer: trailers.has(i), exempt: siblingToken(l) }));
+      { transcript: true, trailer: trailers.has(i), exempt: downstreamToken(l) }));
     for (const a of k.lines) lineHits(a.text, `${s7} ${a.file}:${a.n}`, k.sha, c, hits, { transcript: true, policyLine: a.file === POLICY_PATH });
     for (const p of k.files) {
       const where = `${s7} file ${p}`;
@@ -794,7 +794,7 @@ function textLines(text) {
 
 // The --message scan (ADR 0036 item 5): the file as one commit message, each line scanned as --text
 // scans it, except that a line of the trailer block (looked for with trailing empty lines not
-// counted, as parseLog drops them) is given trailer, and a sibling line's name token is exempt.
+// counted, as parseLog drops them) is given trailer, and a downstream line's name token is exempt.
 // Same result shape as scanText.
 function scanMessage(text, file, privacy, g) {
   let c;
@@ -808,7 +808,7 @@ function scanMessage(text, file, privacy, g) {
   const trailers = new Set(trailerBlock(body));
   const hits = [];
   all.forEach((l, i) => lineHits(l, `${file}:${i + 1}`, null, c, hits,
-    { transcript: true, trailer: trailers.has(i), exempt: siblingToken(l) }));
+    { transcript: true, trailer: trailers.has(i), exempt: downstreamToken(l) }));
   return { lines: all.length, hits, notices: c.notices, error: null };
 }
 

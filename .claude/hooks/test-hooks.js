@@ -2072,8 +2072,8 @@ for (const [n, command, agent, cwd, want] of GP) {
       const r = cliMsg(`${MOK}\n\n\n`);
       return (r.code === 0) || outOf(r);
     });
-    cliCase('PV57f', '--message: a sibling line\'s name token passes a clone literal (0036 item 5)', () => {
-      const repo = neverRepo('pv36-sibling');
+    cliCase('PV57f', '--message: a downstream line\'s name token passes a clone literal (0036 item 5)', () => {
+      const repo = neverRepo('pv36-downstream');
       const r = cliMsg(`change\n\nCarry-back: ${CLONE_LIT} carry-back/fix at ${SHA40}\n\n${COAUTH}\n`, [], { cwd: repo.dir });
       return r.code === 0 || outOf(r);
     });

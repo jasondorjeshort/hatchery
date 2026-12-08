@@ -129,10 +129,10 @@ it changes no exit code, stops no push and blocks no edit, and the pusher quotes
 - Living docs (`CLAUDE.md`, skills, agents, hooks and their examples, rules, READMEs, ideas,
   reference, the handoff) state the practice, not which project it came from: "a downstream
   build-phase project", never its name. The base is copied into projects that have no reason to
-  read about their siblings. Provenance belongs in closed records (proposals, decisions, findings)
+  read about each other. Provenance belongs in closed records (proposals, decisions, findings)
   and commit messages. A record under `docs/hatchery/` ships to every project, so it names no
-  sibling, account or machine; the base's provenance belongs in its workshop's records and in commit
-  messages (ADR 0031). One exception: the handoff and an idea may give a sibling checkout's path
+  downstream project, account or machine; the base's provenance belongs in its workshop's records and in commit
+  messages (ADR 0031). One exception: the handoff and an idea may give a downstream checkout's path
   (`../<dir>`) when the next session has to find it.
 - The code wins. A doc explains intent; it does not define behaviour. Where a doc contradicts the
   code, the doc is stale: fix it in the same change that found the conflict, and bump `verified:`.
