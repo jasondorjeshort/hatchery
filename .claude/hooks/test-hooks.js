@@ -3779,6 +3779,18 @@ const S = [
     (r) => (r.stdout.split('\n')[0] === 'C:/old | a b [31mc' && r.stdout.split('\n').length === 2 && !r.stdout.includes('\u001b')) || r.stdout],
   ['S50', 'session_name of only control characters counts as no name', JSON.stringify({ model: { display_name: 'M' }, cwd: 'C:/old', session_name: '\n\u001b ' }), null,
     (r) => r.stdout === 'C:/old\n' + statusline(JSON.stringify({ model: { display_name: 'M' } })).stdout || r.stdout],
+  ['S57', 'effort.level follows the model name: "Opus 5.5 high | ctx"', JSON.stringify({ model: { display_name: 'Opus 5.5' }, effort: { level: 'high' } }), null,
+    (r) => r.stdout.startsWith('Opus 5.5 high | ctx ') || r.stdout],
+  ['S58', 'no effort key: the model name alone, the line otherwise the same', JSON.stringify({ model: { display_name: 'Opus 5.5' } }), null,
+    (r) => (r.stdout.startsWith('Opus 5.5 | ctx ') &&
+      r.stdout === statusline(JSON.stringify({ model: { display_name: 'Opus 5.5' }, effort: { level: 'xhigh' } })).stdout.replace('Opus 5.5 xhigh', 'Opus 5.5')) || r.stdout],
+  ['S59', 'effort.level not a plain lowercase word (number, empty, control characters, upper case, null effort): omitted', JSON.stringify({ model: { display_name: 'Opus 5.5' }, effort: { level: 3 } }), null,
+    (r) => {
+      const bad = [{ level: '' }, { level: 'hi\u001b[31m' }, { level: 'a\nb' }, { level: 'HIGH' }, { level: 'high max' }, null, 'high', {}];
+      const outs = [r.stdout, ...bad.map((e) => statusline(JSON.stringify({ model: { display_name: 'Opus 5.5' }, effort: e })).stdout)];
+      const wrong = outs.filter((o) => !o.startsWith('Opus 5.5 | ctx ') || o.includes('\n'));
+      return !wrong.length || wrong.join(' / ');
+    }],
 ];
 fs.rmSync(slFile, { force: true });
 for (const [id, label, stdin, policy, check] of S) {
