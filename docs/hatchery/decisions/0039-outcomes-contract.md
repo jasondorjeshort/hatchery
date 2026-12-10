@@ -1,0 +1,416 @@
+# 0039 contract: the tests, the files, the judge, the texts, the build
+
+Companion to [ADR 0039](0039-refusals-have-three-outcomes.md). The section numbers match the ADR's
+pointers. File and function names are those of `git-guard.js`, `shell-parse.js` and `privacy-scan.js`
+as of the base at 389844a. Line numbers are not given; the coder reads the functions.
+[length: the exact tests, formats, texts and cases ten build passes implement from; split by topic it would scatter one contract]
+
+## 1. Which class gets which outcome, by level
+
+The outcomes:
+- **Refuse:** no agent lifts it. The fix path, or a route, is the agent's way on. Only the owner's
+  own action lifts it.
+- **Route:** refused, and the advice names the agent or the safe path, in one step.
+- **Fact:** accepted when the hook's test in section 2 holds. Otherwise the route the test names.
+- **Judge:** section 4.
+- **Owner:** the coordinator asks; agents apply the answer.
+
+| Class | strict | balanced (default) | broad |
+|---|---|---|---|
+| Floor: rules 1, 2, 12, 13, 14 outside 2(f), 15 | Refuse | Refuse | Refuse; open: Judge |
+| Rule 19, ADR 0035's tests | Refuse | Refuse | Refuse; follows the floor's answer |
+| `secret` hit | Refuse (fix) | Refuse (fix) | Refuse (fix); follows the floor's answer |
+| Never-list hit | Refuse (fix) | Refuse (fix) | Refuse (fix) |
+| `session`, `transcript` outside the trailer | Refuse (fix) | Refuse (fix) | Refuse (fix) |
+| `word` hit (this machine's user or host name) | Refuse (fix) | Owner | Judge (fingerprint) |
+| `email` hit | Owner (the judge drafts) | Judge (tracked literal) | Judge (tracked literal) |
+| `host`, `home` hits | Owner (the judge drafts) | Judge (fingerprint) | Judge (fingerprint) |
+| Author, committer or tagger not listed | Owner | Fact 2(g), else Owner | Fact 2(g), else Judge (the CLI writes a paired line) |
+| `allow` tripwire | Owner | Owner (`--allow-owner`) | Judge |
+| The judge unsure, or a second refusal on a judged hit | Owner | Owner | Fix (the owner is never asked) |
+| Commit verbs (rule 4) | Route (runner) | Fact 2(a): any agent | Fact 2(a): any agent |
+| Integration verbs (rule 4) | Route (runner) | Route (runner) | Fact 2(a): any agent |
+| Push by a non-pusher (3); remote URL by a subagent (21); stash drop (11); scan error | Route | Route | Route |
+| Shared line (20) | Route (ADR 0035's list) | Fact 2(b), 2(c), else Route | Fact 2(b), 2(c), else Route |
+| Discarding commands (5 to 9, 16, 17) | Refuse per verb (today's rules) | Fact 2(d), else Route (commit or stash first) | as balanced |
+| `config` read with an opaque argument (19) | Refuse | Fact 2(e) | Fact 2(e) |
+| Test config file (14, 15) | Refuse | Fact 2(f) | Fact 2(f) |
+| Interactive rebase (10) | Refuse | Refuse | Refuse |
+
+Strict is today's guard plus the judge as a drafter: no fact test runs, and every allowance is the
+owner's. Broad differs from balanced in four cells: `word`, the unlisted identity, the tripwire,
+and an unsure judge. It also differs in integration roles, and, if the owner so answers, in the
+floor.
+
+## 2. Accepted by a fact
+
+Each test runs only when the rule would otherwise refuse. A test that cannot run refuses: no
+directory, git failing, or a file unreadable. A pass writes a log line (section 7).
+
+- **(a) Commits by any agent.** Setup writes the role keys for the level (section 10). At balanced
+  that is `"git": { "commit": { "subagents": "any", ... }, "integrate": { "subagents": ["runner"],
+  "protectedBranches": null } }`. Rule 4's code already reads `"any"`. Its advice for an integration
+  names `git.integrate`. Nothing else changes in rule 4.
+- **(b) `fetch` as read-only.** In rule 20's read-only test (`notReadOnly`), `fetch` is read-only when:
+  - no argument after the subcommand holds `:` (so `a:b`, `+a:b` and a URL all keep the refusal);
+  - and it has none of `--update-head-ok`, `-u`, `--refmap`, `--upload-pack`, `--recurse-submodules`
+    in any abbreviation;
+  - and it meets the list's existing option, variable, redirection and pipe tests.
+
+  Only `refs/remotes/*`, tags and `FETCH_HEAD` are written then, and a push sends local refs.
+- **(c) Hook-active company.** Rule 20 passes company whose subcommands are all among `add`,
+  `commit`, `commit-tree` and `tag`, each meeting the read-only list's option tests, when all of
+  these hold:
+  - the push's repository has `git config core.hooksPath`;
+  - that path, resolved against its top level, holds a regular file `pre-push`;
+  - the file's text contains both `privacy-scan.js` and `--pre-push`.
+
+  A `send-pack` push never passes by (c). Known gap: a `pre-commit` hook run by such company could
+  delete the hook file. This is accepted as an accident path.
+- **(d) Discarding commands over work at stake.** The test runs in the invocation's resolved
+  directory:
+
+  | Command | Refused only when |
+  |---|---|
+  | `reset --hard`, `reset --merge` (rule 5); whole-tree `checkout` (7), `restore` (8); forced `checkout`, `switch` (16) | `git status --porcelain --untracked-files=no` prints a line |
+  | `clean` (6) | the same `clean` with `-n` in place of each `-f` or `--force` (`-x`, `-X`, `-d` and the pathspec kept) prints a line |
+  | `worktree remove --force` (17) | the named worktree is locked (`git worktree list --porcelain` shows `locked`), or `git -C <worktree> status --porcelain` prints a line |
+  | `branch -D` (9) | `git for-each-ref --contains <tip> --format=%(refname)` names no ref but the branch itself |
+
+  An opaque path, worktree or branch keeps rule 19's refusal. Moving a branch on a clean tree
+  (`reset --hard <other>`) passes; reflog expiry is floor (rule 12).
+- **(e) Config reads.** Rule 19's opaque-argument test does not refuse a `config` invocation that
+  has a read form among its visible words and no write form:
+  - read forms: `--get`, `--get-all`, `--get-regexp`, `--get-urlmatch`, `--list`, `-l`, and the
+    subcommands `get` and `list`;
+  - write forms: `--add`, `--unset`, `--unset-all`, `--replace-all`, `--rename-section`,
+    `--remove-section`, `-e`, `--edit`, and the subcommands `set`, `unset`, `rename-section`,
+    `remove-section`, `edit`.
+- **(f) Test config files.** For `GIT_CONFIG`, `GIT_CONFIG_GLOBAL` or `GIT_CONFIG_SYSTEM` set on the
+  line with a literal value, the file is resolved against the invocation's directory and read.
+  - It passes rule 14 when it does not exist, or when it holds no `hooksPath` key in a `[core]`
+    section, no `[include]` or `[includeIf ...]` section, and no `[alias]` section.
+  - Rule 15 refuses the line when that file holds an `[alias]` section.
+  - An expansion in the value, an unreadable file, or a file over 64 KB refuses, as today.
+  - `GIT_CONFIG_PARAMETERS` and `GIT_CONFIG_KEY_n` are refused as today.
+- **(g) Paired identities.** Section 3.
+
+## 3. The identities file
+
+The file is `~/.claude/privacy-identities.txt`, the owner's alone. It is edited from the main
+session after asking, as the user allow file is, and an absent file means no lines. Format: one
+entry per line, `#` starts a comment, blank lines are ignored:
+
+```
+<remote prefix> <Name> <email>
+github.com/<account>/ <Name> <address>
+```
+
+The prefix is the first field. The email is the last field and must hold one `@`. The name is
+everything between them, trimmed. A line with fewer than three fields, or with a `*` anywhere in the
+prefix, is malformed: the scan prints a notice naming the line number (never the line) and ignores
+that line.
+
+The push's remote URL comes from `git remote get-url --push <remote>`, or from pre-push's second
+argument. It is normalised as follows:
+- drop the scheme;
+- drop credentials (`user@`, `user:pass@`);
+- turn `git@host:path` into `host/path`;
+- lower-case the host;
+- use `/` for `\`;
+- drop a trailing `.git` and a trailing `/`.
+
+A line matches when the normalised URL equals the prefix less its trailing `/`, or starts with the
+prefix followed by `/`. An author, committer or tagger field passes when some matching line has the
+same name and the same email; the email is compared case-insensitively. Otherwise the field is
+judged as before (ADR 0036 item 6). The second account stays a hit on remotes no line pairs it with.
+Text and message modes have no fields to pass.
+
+## 4. The judge
+
+1. **Launch.** On a refused push, or a text or message refusal, whose remaining hits include
+   `email`, `host` or `home`, the coordinator launches a fresh `reviewer` with the brief template in
+   `.claude/skills/commit/judge.md`. Any refused agent reports the refusal unchanged and launches
+   nothing. The template takes three values: the repository's path, the checked sha (or the file and
+   its mode), and today's date. The coordinator adds nothing.
+2. **Input.** The judge runs `node .claude/hooks/privacy-scan.js --json --context 3 <sha>` (or
+   `--text`/`--message <file> --json --context 3`) in that repository. It reads nothing else about
+   the change. A hit already named in a verdict file (5.3) is left out by the scan's `--json`
+   `judged` field, and the judge does not judge it.
+3. **Verdict per hit.** One of:
+   - `allow`, with reason `placeholder`, `vendor-or-package`, `generated-fixture`, `public-name`, or
+     `other` plus a one-line note;
+   - `fix`, with the replacement shape: `~`, `<repo>`, a role, or delete;
+   - `owner`, with a one-line note. Used for anything the judge is unsure of.
+
+   The level shapes the set:
+   - **strict:** every verdict is a draft for the owner, and an `allow` is applied only under
+     `ownerRuling`.
+   - **balanced:** as listed.
+   - **broad:** there is no `owner` verdict. Unsure is `fix`. The judge also takes `word` hits and
+     unlisted identities: `allow` writes a fingerprint, or a paired identity line, through the CLI.
+4. **The verdict file.** `~/.claude/git-guard-verdicts/<repoId7>-<sha7|text>-<YYYYMMDD>-<n>.json`,
+   never tracked:
+   ```
+   { "t": "<iso>", "repoId": "<root commit sha40>", "range": "<a>..<b>" | null, "file": "<path>" | null,
+     "judge": { "agent": "reviewer", "model": "<model>" },
+     "hits": [ { "class", "path", "line", "match", "matchHash", "verdict", "reason", "note" } ],
+     "ownerRuling": null | { "t", "answer": "lift" | "fix" | "keep", "words": "<owner's words>" },
+     "applied": null | { "t", "literals": ["..."], "fingerprints": ["..."] } }
+   ```
+   - `repoId` is the oldest root commit of HEAD.
+   - `matchHash` is the first 16 hex digits of the SHA-256 of the match, UTF-8.
+   - `path` is relative to the top level, or `<message>`.
+   - The coordinator writes `ownerRuling` from the owner's words; nothing else edits the file after
+     the judge.
+5. **Report.** The judge reports per hit: class, path:line, verdict, reason. It never quotes the
+   match.
+
+## 5. The scan's CLI
+
+1. **`--context <n>`** (with `--json`) adds `context` to each hit: up to `n` added lines before and
+   after it in the same file of the same commit, or the message line holding it.
+2. **`--allow <verdict-file> [--dry-run]`.** For each `allow` hit, and each hit under
+   `ownerRuling.answer: "lift"`, the CLI writes one entry:
+   - `email`: the whole address, appended to `privacy.allow` in the repository's
+     `.claude/hooks/policy.json`. The file is parsed, the entry added if absent, written with
+     two-space indent, then re-loaded through `policy.js`; a failed re-load restores the file and
+     exits 1.
+   - `host` and `home`: the line `<repoId> <class> <path> <matchHash>` appended to
+     `~/.claude/privacy-fingerprints.txt` if absent. The scan lifts a hit whose four values equal a
+     line, in every mode.
+
+   It refuses an entry, printing `refused <class> <path>:<line>: <reason>` and never the match, when:
+   - the class is not `email`, `host` or `home`, or, at broad, also `word` or an identity field;
+   - below broad, the match contains this machine's user or host name; at any level, it contains a
+     never-list line;
+   - at strict, the hit has no `ownerRuling.answer: "lift"`;
+   - the verdict file's `repoId` is not this repository's;
+   - an earlier verdict file (`t` earlier) names the same `repoId`, class, path and `matchHash` with
+     `fix` or `owner` and no `ownerRuling.answer: "lift"`.
+
+   On success it sets `applied`. `--dry-run` prints what it would write and changes nothing; it is
+   the debug interface.
+
+   Exit codes: 0 all written; 1 any refused (the rest written); 2 bad arguments or unreadable files.
+3. **The `judged` field.** `--json` marks a hit `judged: "<verdict file name>"` when a verdict file
+   names it, so a hit is never judged twice.
+4. **`--allow-owner <literal> --words "<owner's words>"`.** For the main session's own edit after
+   asking. It writes a verdict file with `ownerRuling` and applies the literal as in 2, with no class
+   test.
+5. **Tripwire class `allow`.** In push mode, for each outgoing commit that changes
+   `.claude/hooks/policy.json`, the entries of `privacy.allow` at the commit, less those at its
+   first parent, are each a hit `allow` unless some applied verdict file with this `repoId` lists the
+   entry in `applied.literals`. An `allow` hit is never lifted by `privacy.allow` or a fingerprint.
+   Its route is `--allow-owner` after asking the owner.
+
+## 6. Texts (deny wording is not promised)
+
+- **Floor advice:** `<what>. No agent lifts this; ask the owner, who runs it from a terminal, or
+  <the fix path>.`
+- **Route advice:** today's, naming the role.
+- **Rule 20 hits, pre-push and pusher check 5:** `Report this refusal unchanged. If the text is
+  yours and plainly personal, fix it and fold it into the unpushed commit; otherwise the coordinator
+  has it judged (commit skill, judge.md). Never edit privacy.allow yourself.`
+- **The escalation message, one per push.** The coordinator fills it from the verdict file.
+  PENDING THE OWNER'S REVIEW:
+
+```
+Push held for your call: <repository folder>, <branch> to <remote>, <c> commits (<sha7>..<sha7>).
+The judge (reviewer, <model>) left <k> of <n> privacy hits to you:
+  1. <class> at <path>:<line>, commit <sha7>. Judge: "<note>".
+  2. ...
+The matched text is not repeated here; it is in ~/.claude/git-guard-verdicts/<file>.
+Answer per number, or "all": lift (not personal: I record it and retry the push),
+fix (personal: the writer replaces it with <shape> and I retry), or keep (the push stays refused).
+```
+
+## 7. The log
+
+- Every guard line gains `outcome`: `refused` or `passed`.
+- A pass line is written for tests 2(b) to 2(f) and carries:
+  - `rule`;
+  - `test`: `fetch-readonly`, `hook-active`, `clean-tree`, `reachable`, `config-read` or
+    `config-file`;
+  - `sub`, `caller`, `dialect` and `hash`;
+  - `session` (`session_id`) and `toolUseId` (`tool_use_id`) from the payload, when present.
+- `--allow` and `--allow-owner` append `{ "t", "hook": "judge", "applied": <n>, "refused": <n>,
+  "classes": {...} }`.
+- `--denials` counts by outcome, rule and test.
+- `node .claude/hooks/git-guard.js --explain '<command>' [--agent <type>] [--cwd <dir>] [--dialect
+  bash|powershell]` prints the decision as JSON: `allow`, or the deny reason with the rule and test.
+  It runs only the read-only git that the tests above need, and writes no log line.
+
+## 8. The build, one pass at a time
+
+Each pass: the `tester` writes the pass's cases into the harness (`GO` for the guard, `PJ` for the
+scan), the `coder` builds it, the `reviewer` reads it, the `runner` commits. The pass's rows of the
+hook specs or the scan's spec are rewritten in the same commit. One writer at a time.
+
+Every pass from P3 on reads the level (P2), and its cases cover all three levels.
+
+1. **P1, the log.** `outcome`, pass lines, `session` and `toolUseId`, `--denials` counts,
+   `--explain`.
+2. **P2, the level.** These parts of section 10:
+   - the key, in `policy.js` (`DEFAULTS`, `SCHEMA`, the `loadSection` carve-out);
+   - `policy.schema.json`;
+   - ADR 0006's key table, as an amendment row;
+   - the setup step in `decant`, `adopt-hatchery` and `update-from-hatchery`;
+   - the question's text, pending the owner's review.
+3. **P3, commits by any agent.** Covers:
+   - the role keys setup writes (2a, section 10);
+   - rule 4's integration advice;
+   - the agreement's `git.md` sentence on who commits;
+   - the `commit` skill, and the `coder`, `tester` and `runner` agent texts on who commits;
+   - hook specs row 4.
+4. **P4, `fetch` read-only (2b).** Hook specs row 20.
+5. **P5, discarding commands (2d) and config reads (2e).** Rows 5 to 9, 16, 17 and 19.
+6. **P6, test config files (2f).** Rows 14 and 15.
+7. **P7, the identities file (3).** The scan's reader and notices; rule 20's fields-only advice
+   names the file; the scan's spec, identity section.
+8. **P8, the scan's CLI (5).** `--context`, the fingerprints reader, `--allow`, `--dry-run`,
+   `--allow-owner`, the `judged` field, and the `allow` tripwire. The scan's spec, sections 2 to 4.
+9. **P9, the judge's texts.**
+   - `.claude/skills/commit/judge.md`: the template, the verdict set by level, the file shape, and
+     the escalation message of section 6.
+   - The refusal texts of section 6.
+   - The agreement's `git.md` line on `privacy.allow`: a judged lift goes through `--allow`; the
+     other lists stay the owner's below broad.
+   - `.claude/rules/docs.md`, Personal data, last item.
+   - The `brief` skill's line on privacy lists.
+   - The `carry-back` skill, step 6.
+   - Pusher check 5.
+10. **P10, hook-active company (2c) and the fitness line `HP1`.** `HP1` is a key in `fitness.json`
+    read by `test-hooks.js`. It reports, never sets, a clone whose policy names `git.hooksPath` and
+    whose `core.hooksPath` differs.
+
+If the owner answers the floor question with "judge", that answer adds a pass P11. P11 adds:
+- a one-time grant file, keyed by the command line's hash and the repository, that the guard
+  consumes on use;
+- a judge template for floor cases;
+- the grant's log line.
+
+## 9. Cases the harness holds (examples; each pass writes its full list)
+
+- Still refused:
+  - GR14 and GW01 (`G=git; $G push -f`);
+  - `G=git; $G push --no-verify`;
+  - `git fetch origin main:main; git push`;
+  - `git config $K $V`;
+  - `GIT_CONFIG_GLOBAL=$T/c git status`;
+  - `reset --hard` on a tree with a tracked change;
+  - `clean -fdx` where the dry run lists an ignored file;
+  - `branch -D x` whose tip only `x` contains;
+  - `worktree remove --force` on a locked worktree.
+- Now allowed:
+  - `git fetch origin && git push origin main`;
+  - `git config --get branch.$b.remote`;
+  - `reset --hard` on a clean tree;
+  - `branch -D x` whose tip `origin/x` contains;
+  - `GIT_CONFIG_GLOBAL=./t.cfg git status` with an empty `t.cfg`;
+  - `git add f && git commit -m x && git push` in a fixture clone whose hook path holds the scan's
+    `pre-push`.
+- Moved, refused before: the allowed cases above, and the commits of a non-runner subagent under
+  the base's policy.
+- The scan:
+  - an identity paired with the remote's prefix passes; the same identity on another remote is a
+    hit; a `*` line is ignored with a notice;
+  - `--allow` writes an `email` literal and a `home` fingerprint, refuses a `word` hit, refuses a
+    match holding the machine's user name, and refuses an allow over an earlier `owner` verdict;
+  - an added `privacy.allow` entry with no applied verdict is an `allow` hit.
+- Levels:
+  - with no key, every case gets its balanced verdict;
+  - at strict, every "now allowed" case above is refused as before;
+  - at broad, `--allow` writes a `word` fingerprint and a paired identity line;
+  - an unknown level value is a malformed policy.
+
+## 10. The level: key, setup, question
+
+**The key.** `git.refusals`, of type `"broad" | "balanced" | "strict"`, default `"balanced"`.
+- It goes in `policy.js` `DEFAULTS` and `SCHEMA` and in `policy.schema.json`, plus a row in ADR
+  0006's key table.
+- `loadSection` reads this one key beside the privacy section when rule 20 scans another
+  repository. An unknown value there is an error naming the file, as for its privacy section.
+- An older guard rejects the key as unknown and denies every git command. So the key is written
+  only after the hooks that know it are in place: by `decant` and `adopt-hatchery` after the copy,
+  and by `update-from-hatchery` after the patch applies.
+
+**Setup.** The main session asks the owner once, with `AskUserQuestion` (a closed choice), and
+writes the answer:
+- `decant`: a step after the policy is written.
+- `adopt-hatchery`: the same.
+- `update-from-hatchery`: one step after the patch, only when the project's policy has no
+  `git.refusals`.
+
+No answer leaves the key unset, which reads as balanced. Setup also writes the role keys for the
+level. A project that already set role keys is shown them and keeps them unless the owner says
+otherwise.
+
+| Level | `git.commit.subagents` | `git.integrate.subagents` | `git.push.subagents` |
+|---|---|---|---|
+| strict | `["runner"]` | `null` (takes commit's) | `["pusher"]` |
+| balanced | `"any"` | `["runner"]` | `["pusher"]` |
+| broad | `"any"` | `"any"` | `["pusher"]` |
+
+**The question. Pending the owner's review.** It is what a person sees at setup. Its last option
+sentence depends on the floor answer.
+
+```
+Question: How should git-guard weigh convenience against safety in this project?
+  You can change it later: git.refusals in .claude/hooks/policy.json.
+- Balanced (Recommended): Agents settle most refusals themselves; an independent agent
+  judges privacy hits and records what is safe. You are asked when it is unsure, and about
+  your own machine and account names.
+- Broad: Agents settle every refusal themselves and you are never asked; when the judge
+  is unsure, the text is fixed instead. Force pushes, history rewrites, skipped hooks and
+  secrets stay refused.
+- Strict: Agents may fix a refusal but never allow one: every privacy allowance is yours,
+  and only the runner commits.
+```
+
+**The floor at broad (open for the owner).** If the owner chooses "judge", broad's floor cells in
+section 1 become Judge, P11 is built, and the Broad option's last sentence is replaced by: "Even
+force pushes, history rewrites and skipped hooks go to an independent agent."
+
+## 11. Migration (ADR 0013)
+
+| Tree | Arrives by update | The project edits | When | Check |
+|---|---|---|---|---|
+| Hatchery | n/a | nothing; no key reads balanced, and the base's own role keys follow the balanced row | with P3 | `node .claude/hooks/policy.js`; the harness passes |
+| A tree with no `git.refusals` | hooks, skills, agreement, records | the update's setup step asks; the answer and its role keys are written after the patch | its next update | `node .claude/hooks/policy.js` prints the level |
+| A tree whose policy lists commit roles | the same | shown at the setup step; kept unless the owner says otherwise | its next update | the same |
+| A tree with unpushed commits that add `privacy.allow` lines | the scan | records them through `--allow-owner` after asking the owner, before pushing | before its next push | `privacy-scan.js --json HEAD` has no `allow` hit |
+| A tree whose `git-guard.js`, `privacy-scan.js` or `policy.js` is a departure | a three-way patch | resolves it; the key's carve-out kept | its next update | its harness groups pass |
+| A machine | two owner files the scan reads (absent is empty) | the owner writes identity lines when wanted | any time | the scan's `--json` |
+| A worktree on an older base, after its main checkout set the key | nothing | nothing: its own `policy.json` has no key until it updates | n/a | n/a |
+| A tree that never updates | nothing | nothing | n/a | n/a |
+
+## 12. Evidence
+
+Deny log, current guard only, 2026-12-07T23:07Z to 12-10T05:52Z: 86 lines. Set aside: 24 lines of
+the scan's CLI, and 12 guard lines in two probe bursts (seven within a minute at 12-08T17:00, five
+within 7 s at 12-09T18:40). That leaves 50 live refusals:
+
+| Rule | n | What |
+|---|---|---|
+| 4 | 14 | 12 commits, 1 merge, 1 pull |
+| 20, shared line | 11 | company `fetch` 5, `add` 2, `commit`, `commit-tree`, `rebase`, `pull` 1 each |
+| 19 | 7 | argument 4, command word alone 2, value 1 |
+| 5, 7, 9, 11, 17 | 6 | `branch -D` 2 (pushed branches), the others 1 each |
+| 14 | 3 | `GIT_CONFIG_GLOBAL` in tests |
+| 20, hits | 3 | the owner's own identity, repositories with no list |
+| 20, error | 2 | a fork remote the scan could not query |
+| 21 | 2 | scratch clones |
+| 3 | 1 | scratch |
+| 13 | 1 | `--no-verify` on an amend: the one real catch |
+
+By the tests of section 2, (a), (b), (d), (f) and (g) cover 12, 5, about 4, about 2 and 3 of these.
+The scan lines of 12-08T21:31 and 21:41 were the owner's own terminal pushes (the owner, 2026-12-09).
+A first count over every transcript (498 refusals, 290 of them rule 19) mixed in guards older than
+ADR 0035 and is not evidence for this record.
+
+Verified by the critic: the scan lifts a `home` hit by its user segment and checks `privacy.allow`
+before any class; `transport.c` feeds `pre-push` unforced refs with `REJECT_FETCH_FIRST`,
+`REJECT_NEEDS_FORCE` and `REJECT_ALREADY_EXISTS`; `test-hooks.js` sends its guard runs to a scratch
+log. Checked here: `core.hooksPath` unset in four of six downstream clones; ADR 0021 items 2 and 3
+unbuilt (no `localHistory` under `.claude/hooks/`).

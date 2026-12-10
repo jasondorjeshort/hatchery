@@ -1,7 +1,7 @@
 # 0006. Hook policy lives in one file beside the hooks
 
 Date: 2026-10-13
-Status: accepted, superseded in part by 0016, 0017, 0021, 0022 and 0025
+Status: accepted, superseded in part by 0016, 0017, 0021, 0022 and 0025; amended by 0039 (the key git.refusals)
 Superseded in part by [0016](0016-base-owned-and-project-owned-files.md), 2026-10-17: the sentence
 under the key table that keeps the 150-line `CLAUDE.md` cap a constant in `post-edit.js` (the
 project file's caps are 40 and 190, in `policy.js`, lifted by `edit.capExempt` naming `CLAUDE.md`),
