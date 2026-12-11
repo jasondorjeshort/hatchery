@@ -1372,6 +1372,14 @@ guardCase('GF06', { command: 'git commit -m x', agent: 'runner', policy: POLICIE
 // git.integrate is validated like any other block: a wrong type or an unknown key denies every git command.
 guardCase('GF07', { command: 'git status', policy: scratchPolicy('badintegrate', { git: { integrate: { subagents: 'all' } } }), policyName: 'integrate of the wrong type' }, 'policy');
 guardCase('GF08', { command: 'git status', policy: scratchPolicy('badintegratekey', { git: { integrate: { branches: [] } } }), policyName: 'unknown key in integrate' }, 'policy');
+// git.refusals (ADR 0039, P2): a valid level loads, so git runs; an unknown value or a non-string denies every git command.
+for (const lv of ['broad', 'balanced', 'strict']) {
+  guardCase(`GF09-${lv}`, { command: 'git status', policy: scratchPolicy(`level-${lv}`, { git: { refusals: lv } }), policyName: `git.refusals ${lv}` }, 'allow');
+}
+// The reason names the key's value check, not "unknown key git.refusals", so a guard that does not know the key fails these.
+const levelRefused = (d) => d.reason.includes('git.refusals has the wrong type or value') || `reason should name git.refusals has the wrong type or value; got ${JSON.stringify(d.reason)}`;
+guardCase('GF10', { command: 'git status', policy: scratchPolicy('level-unknown', { git: { refusals: 'lenient' } }), policyName: 'git.refusals unknown value' }, 'policy', levelRefused);
+guardCase('GF11', { command: 'git status', policy: scratchPolicy('level-nonstring', { git: { refusals: true } }), policyName: 'git.refusals not a string' }, 'policy', levelRefused);
 
 // One command set under every policy. The absent file must behave as the Hatchery one.
 // [id, command, agent, cwd, { hatchery, taskBranches, singleBranch }]
@@ -2361,6 +2369,13 @@ for (const [n, command, agent, cwd, want] of GP) {
     nested('extra', { [POLICY_REL]: `${JSON.stringify({ futureKey: { on: true }, privacy: { allow: [OTHER] } }, null, 2)}\n` },
       [line('a.txt', `mail ${OTHER}`)]);
     nested('subkey', { [POLICY_REL]: nestedPolicy({ allow: [OTHER], futureSub: true }) }, [line('a.txt', `mail ${OTHER}`)]);
+    // ADR 0039 (P2): the one key git.refusals is read beside the privacy section, nothing else of git.
+    fs.appendFileSync(path.join(ws.dir, '.git', 'info', 'exclude'), 'lv-bad/\nlv-ok/\nlv-other-git/\nlv-git-scalar/\n');
+    const lvPolicy = (git) => `${JSON.stringify({ git, privacy: { allow: [OTHER] } }, null, 2)}\n`;
+    nested('lv-bad', { [POLICY_REL]: lvPolicy({ refusals: 'lenient' }) }, [line('a.txt', `mail ${OTHER}`)]);
+    nested('lv-ok', { [POLICY_REL]: lvPolicy({ refusals: 'strict' }) }, [line('a.txt', `mail ${OTHER}`)]);
+    nested('lv-other-git', { [POLICY_REL]: lvPolicy({ futureGitKey: true, refusals: 'broad' }) }, [line('a.txt', `mail ${OTHER}`)]);
+    nested('lv-git-scalar', { [POLICY_REL]: lvPolicy(5) }, [line('a.txt', `mail ${OTHER}`)]);
     // A policy file in a subdirectory of another repository, not at its top-level.
     nested('subish', { [`deep/${POLICY_REL}`]: nestedPolicy({ allow: [OTHER] }) }, [line('a.txt', `mail ${OTHER}`)]);
     // No privacy key, and an empty privacy section: the base defaults, as a session there loads them,
@@ -2416,6 +2431,11 @@ for (const [n, command, agent, cwd, want] of GP) {
     wsCase('PV48n', 'git -C extra push origin main', 'allow', 'nested policy: unknown top-level key, valid privacy');
     wsCase('PV48o', 'git -C subkey push origin main', 20, 'nested policy: unknown key inside privacy',
       says('pushed repository\'s own policy', `subkey${sep}.claude${sep}hooks${sep}policy.json`, 'unknown key privacy.futureSub'));
+    wsCase('PV48L1', 'git -C lv-bad push origin main', 20, 'nested policy: git.refusals has an unknown value',
+      says('pushed repository\'s own policy', `lv-bad${sep}.claude${sep}hooks${sep}policy.json`, 'git.refusals'));
+    wsCase('PV48L2', 'git -C lv-ok push origin main', 'allow', 'nested policy: git.refusals strict beside a valid privacy section');
+    wsCase('PV48L3', 'git -C lv-other-git push origin main', 'allow', 'nested policy: another key inside git is not read, git.refusals is');
+    wsCase('PV48L4', 'git -C lv-git-scalar push origin main', 'allow', 'nested policy: a git value that is not an object reads as no level, no error');
     // A repository-locating prefix: GIT_DIR as --git-dir does. A variable the scan's git is not given
     // (GIT_COMMON_DIR, GIT_INDEX_FILE, the rest of REPO_LOCATE) keeps the workspace's section on a push
     // of the workspace itself, and refuses a push of another repository (fail closed: its own policy
@@ -5918,6 +5938,64 @@ if (selected('CB1')) {
     report(id, `policy.js prints git.integrate for ${id === 'LIVE05' ? 'an absent file' : 'policy.examples/task-branches.json'}`,
       r.status === 0 && JSON.stringify(got) === JSON.stringify(want), `exit ${r.status}, integrate ${JSON.stringify(got)}, want ${JSON.stringify(want)}`, r.stdout);
   }
+
+  // git.refusals (ADR 0039, P2; 0039-outcomes-contract.md section 10): the level, broad, balanced or
+  // strict, balanced when absent; any other value, or a non-string, is a malformed policy.
+  for (const lv of ['broad', 'balanced', 'strict']) {
+    const id = `LV0${["broad","balanced","strict"].indexOf(lv)+1}`;
+    if (!selected(id)) continue;
+    const r = load(scratchPolicy(`lv-${lv}`, { git: { refusals: lv } }));
+    report(id, `policy.js loads git.refusals "${lv}" and reads it back`, r.error === null && r.policy.git.refusals === lv, `error ${r.error}, got ${JSON.stringify(r.policy.git.refusals)}`);
+  }
+  if (selected('LV04')) {
+    const r = load(POLICIES.none);
+    report('LV04', 'an absent file reads git.refusals as "balanced"', r.error === null && DEFAULTS.git.refusals === 'balanced' && r.policy.git.refusals === 'balanced',
+      `DEFAULTS ${JSON.stringify(DEFAULTS.git.refusals)}, loaded ${JSON.stringify(r.policy.git.refusals)}`);
+  }
+  if (selected('LV05')) {
+    const r = load(POLICIES.hatchery);
+    report('LV05', 'a file that gives no git.refusals reads it as "balanced"', r.error === null && r.policy.git.refusals === 'balanced', `error ${r.error}, got ${JSON.stringify(r.policy.git.refusals)}`);
+  }
+  for (const [id, label, v] of [['LV06', 'an unknown string', 'lenient'], ['LV07', 'a wrong-case level', 'Strict'], ['LV08', 'a boolean', true],
+    ['LV09', 'null', null], ['LV10', 'a number', 1], ['LV11', 'an empty string', '']]) {
+    if (!selected(id)) continue;
+    const r = load(scratchPolicy(id.toLowerCase(), { git: { refusals: v } }));
+    report(id, `policy.js refuses git.refusals as ${label}, naming the key`, typeof r.error === 'string' && r.error.includes('git.refusals has the wrong type or value'), `error ${JSON.stringify(r.error)}`);
+  }
+  // policy.schema.json records the key as policy.js --schema prints it, default "balanced" (PS1 compares
+  // every key; this one pins the new key's entry by name).
+  if (selected('LV12')) {
+    let detail = '';
+    let ok = false;
+    try {
+      const rec = JSON.parse(fs.readFileSync(path.join(HOOKS, 'policy.schema.json'), 'utf8')).keys['git.refusals'];
+      const cur = require('./policy').schemaKeys()['git.refusals'];
+      ok = !!rec && !!cur && rec.default === 'balanced' && cur.default === 'balanced' && rec.type === cur.type;
+      detail = `recorded ${JSON.stringify(rec)}, --schema ${JSON.stringify(cur)}`;
+    } catch (e) { detail = e.message; }
+    report('LV12', 'policy.schema.json records git.refusals with default "balanced", as --schema prints it', ok, detail);
+  }
+  // The printer shows the level, whether defaulted or given.
+  for (const [id, file, want] of [['LV13', POLICIES.none, 'balanced'], ['LV14', scratchPolicy('lv-print', { git: { refusals: 'strict' } }), 'strict']]) {
+    if (!selected(id)) continue;
+    const r = spawnSync(NODE, [path.join(HOOKS, 'policy.js'), file], { encoding: 'utf8', timeout: 30000 });
+    let got = null;
+    try { got = JSON.parse(r.stdout.slice(r.stdout.indexOf('\n') + 1)).git.refusals; } catch (_) { /* not printed */ }
+    report(id, `policy.js prints git.refusals ${want}`, r.status === 0 && got === want, `exit ${r.status}, refusals ${JSON.stringify(got)}, want ${JSON.stringify(want)}`, r.stdout);
+  }
+  // loadSection's carve-out reads git.refusals only from a git object: a git value that is not one
+  // (a number, an array, null) is no level and no error, the privacy section still read; a level there is given back.
+  if (selected('LV15')) {
+    const { loadSection } = require('./policy');
+    const bad = [];
+    for (const g of [5, [], null, 'strict']) {
+      const r = loadSection(scratchPolicy(`lv-git-${JSON.stringify(g).replace(/\W/g, '') || 'x'}`, { git: g, privacy: { allow: ['example'] } }), 'privacy');
+      if (r.error !== null || r.refusals !== undefined || !r.section || JSON.stringify(r.section.allow) !== '["example"]') bad.push(`git ${JSON.stringify(g)}: ${JSON.stringify(r)}`);
+    }
+    const ok = loadSection(scratchPolicy('lv-git-obj', { git: { refusals: 'broad' }, privacy: { allow: ['example'] } }), 'privacy');
+    if (ok.error !== null || ok.refusals !== 'broad') bad.push(`git { refusals: "broad" }: ${JSON.stringify(ok)}`);
+    report('LV15', 'loadSection: a git value that is not an object reads as no level and no error; git.refusals in a git object is given back', bad.length === 0, bad.join('; '));
+  }
 }
 
 // ---------- the policy-schema compatibility check (group PS; ADR 0013, ADR 0025 item 12, 0025-lead-contract.md section 2) ----------
@@ -5996,6 +6074,8 @@ if (selected('CB1')) {
     privacy: { allow: ['user', 'example'], identities: [{ name: 'Example Owner', email: 'owner@example.invalid' }] },
   };
   const ADDED_0025 = ['usage.fiveHour.finish', 'usage.sevenDay.finish', 'usage.finishAgents'];
+  // Keys added after ADR 0025: not in the schema the fixture stands for, so not in want either.
+  const ADDED_SINCE = ['git.refusals'];
   const preFile = path.join(scratch, 'pre-0025.json');
   fs.writeFileSync(preFile, JSON.stringify(PRE_0025));
   // The leaves a file gives ("$" keys aside), dotted; a pool, an identity list or formatters are one leaf each.
@@ -6015,7 +6095,7 @@ if (selected('CB1')) {
   if (selected('PS2')) {
     const p = [];
     const keys = schemaKeys();
-    const want = Object.keys(keys).filter((k) => !ADDED_0025.includes(k)).sort();
+    const want = Object.keys(keys).filter((k) => !ADDED_0025.includes(k) && !ADDED_SINCE.includes(k)).sort();
     const given = leaves(PRE_0025, '', {});
     if (JSON.stringify(Object.keys(given).sort()) !== JSON.stringify(want)) p.push(`pre-0025.json gives ${Object.keys(given).sort().join(' ')}, the schema before ADR 0025 has ${want.join(' ')}`);
     for (const k of Object.keys(given)) if (JSON.stringify(given[k]) === JSON.stringify(keys[k] && keys[k].default)) p.push(`pre-0025.json: ${k} is its base value`);

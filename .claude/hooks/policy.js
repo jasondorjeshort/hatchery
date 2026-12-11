@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Loads .claude/hooks/policy.json, the one file that holds a project's choices for the hooks
 // (who commits, integrates and pushes, which branches may be deleted, usage thresholds, docs cap exemptions,
-// formatters, update excludes, the privacy scan's lifts and identities), and the helpers the usage
-// gate and the status line share (thresholds, grants, the
-// account label). The scripts hold mechanism only, so update-from-hatchery can patch them without
-// touching a project's policy. Schema and fail modes: docs/hatchery/decisions/0006-hook-policy-file.md.
+// formatters, update excludes, the privacy scan's lifts and identities, the guard's refusal level), and
+// the helpers the usage gate and the status line share (thresholds, grants, the account label). The
+// scripts hold mechanism only, so update-from-hatchery can patch them without touching a project's
+// policy. Schema and fail modes: docs/hatchery/decisions/0006-hook-policy-file.md.
 //
 // load() returns { policy, error, source }:
 //   - file absent: policy = DEFAULTS (Hatchery's own behaviour), error = null.
@@ -15,7 +15,8 @@
 //     every git command; the others fall back to DEFAULTS and say so).
 // Keys starting with "$" (for example "$comment") are ignored at any level.
 // loadSection(file, key) checks one section the same way, without the defaults and the file's other
-// keys unread (git-guard rule 20 reads another repository's privacy section with it).
+// keys unread but git.refusals (git-guard rule 20 reads another repository's privacy section and
+// level with it).
 //
 // Debug: node .claude/hooks/policy.js [file]  prints the effective policy, or the error and exit 1.
 // CLAUDE.md check: node .claude/hooks/policy.js --claude-check  checks CLAUDE.md in the current
@@ -66,6 +67,9 @@ const DEFAULTS = {
     push: { subagents: ['pusher'], branches: ['*'], mainSession: true, forceWithLease: [] },
     branchDelete: { branches: [], requireMergedPr: false },
     hooksPath: null,
+    // How the guard weighs a refusal (ADR 0039; 0039-outcomes-contract.md section 10): "broad",
+    // "balanced" or "strict", written once at setup by decant, adopt-hatchery or update-from-hatchery.
+    refusals: 'balanced',
   },
   usage: {
     hold: 50,
@@ -121,6 +125,8 @@ const TYPES = {
   percentOrNull: (v) => v === null || TYPES.percent(v),
   seconds: (v) => Number.isInteger(v) && v > 0,
   stale: (v) => v === 'allow' || v === 'deny',
+  // git.refusals: exactly one of the three level names, lower case (ADR 0039).
+  level: (v) => v === 'broad' || v === 'balanced' || v === 'strict',
   text: (v) => typeof v === 'string' && v !== '',
   // null, or an object with a non-empty argv "command" and an optional "timeoutSeconds", an integer
   // from 1 to 60 (under Claude Code's own hook timeout, so a hung command ends in a deny); any
@@ -147,6 +153,7 @@ const SCHEMA = {
     push: { subagents: 'who', branches: 'patterns', mainSession: 'bool', forceWithLease: 'patterns' },
     branchDelete: { branches: 'patterns', requireMergedPr: 'bool' },
     hooksPath: 'pathOrNull',
+    refusals: 'level',
   },
   usage: {
     hold: 'percent', deny: 'percentOrNull',
@@ -211,11 +218,15 @@ function load(file) {
 
 // What one object section of a policy file sets (key: a top-level SCHEMA key such as "privacy"),
 // checked as load() checks it but never filled from the defaults, the file's other keys never read:
-// { section, error, source }. section is null when the file is absent (source null too) or does not
-// have the key, else the keys it gives (a key it leaves out is undefined); error as load() words it.
-// git-guard reads another repository's privacy section with it (rule 20), so a key that
+// { section, refusals, error, source }. section is null when the file is absent (source null too) or
+// does not have the key, else the keys it gives (a key it leaves out is undefined); error as load()
+// words it. git-guard reads another repository's privacy section with it (rule 20), so a key that
 // repository's newer base added elsewhere does not refuse the push, while an unknown key or a wrong
 // value inside the section still does.
+// The one carve-out (ADR 0039, contract section 10): git.refusals is read beside the section, checked
+// as load() checks it (a value other than the three levels is an error naming the file), and given
+// as refusals, undefined when the file does not set it. No other key under git is read, so a git
+// key a newer base added there refuses nothing.
 function loadSection(file, key) {
   if (!SCHEMA[key] || typeof SCHEMA[key] !== 'object') throw new Error(`loadSection: ${key} is not a policy section`);
   let text;
@@ -226,12 +237,17 @@ function loadSection(file, key) {
   try {
     const raw = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
     if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('top level must be an object');
-    if (raw[key] === undefined) return { section: null, error: null, source: file };
+    const git = raw.git !== null && typeof raw.git === 'object' && !Array.isArray(raw.git) ? raw.git : {};
+    const refusals = git.refusals;
+    if (refusals !== undefined && !TYPES[SCHEMA.git.refusals](refusals)) {
+      throw new Error(`git.refusals has the wrong type or value (${JSON.stringify(refusals)})`);
+    }
+    if (raw[key] === undefined) return { section: null, refusals, error: null, source: file };
     const given = merge(SCHEMA[key], raw[key], {}, key);
     for (const k of Object.keys(given)) if (given[k] === undefined) delete given[k];
-    return { section: given, error: null, source: file };
+    return { section: given, refusals, error: null, source: file };
   } catch (e) {
-    return { section: null, error: `${file}: ${e.message}`, source: file };
+    return { section: null, refusals: undefined, error: `${file}: ${e.message}`, source: file };
   }
 }
 

@@ -440,26 +440,29 @@ function plainContext(dir) {
   for (const k of Object.keys(env)) if (/^GIT_(DIR|WORK_TREE)$/i.test(k) || REPO_LOCATE.test(k)) delete env[k];
   return { dir, pre: [], env };
 }
-// The privacy section a push is scanned with: { privacy, from } or { error }. The repository is its
-// git common dir (with the push's own --git-dir, --work-tree and environment), never its work tree,
-// compared by dirId, so a worktree of this guard's own repository however its gitdir is spelled, or
-// its commits pushed through another work tree, is this repository and takes the loaded policy's
-// section, a line that sets a REPO_LOCATE variable included. Every other push fails closed unless its
-// own policy can be established: when either common dir has no identity, their paths are compared
-// instead (normPath), equal paths being this repository and different ones an error (the push cannot
-// be shown to be this repository's); so is a push in another repository whose line sets a
-// REPO_LOCATE variable (the scan's git would not see it) or whose work tree is not its own (a plain
-// rev-parse at that top-level must name the top-level itself and the same common dir: not a
-// --work-tree subdirectory or parent, nor a repository without a work tree). That repository's
-// top-level holding .claude/hooks/policy.json: scanned under that file's privacy section alone
-// (from: that file), as a session started there loads it: the base defaults with the keys that
-// section sets (loadSection reads the section only, its other keys unread), so nothing of the
-// guard's allow or identities reaches that push. That section malformed or the file unreadable is an
-// error naming it; no file there keeps the guard's own section (the row's limit).
+// The privacy section a push is scanned with, and the level beside it: { privacy, refusals, from }
+// or { error }. The repository is its git common dir (with the push's own --git-dir, --work-tree
+// and environment), never its work tree, compared by dirId, so a worktree of this guard's own
+// repository however its gitdir is spelled, or its commits pushed through another work tree, is
+// this repository and takes the loaded policy's section, a line that sets a REPO_LOCATE variable
+// included. Every other push fails closed unless its own policy can be established: when either
+// common dir has no identity, their paths are compared instead (normPath), equal paths being this
+// repository and different ones an error (the push cannot be shown to be this repository's); so is
+// a push in another repository whose line sets a REPO_LOCATE variable (the scan's git would not see
+// it) or whose work tree is not its own (a plain rev-parse at that top-level must name the
+// top-level itself and the same common dir: not a --work-tree subdirectory or parent, nor a
+// repository without a work tree). That repository's top-level holding .claude/hooks/policy.json:
+// scanned under that file's privacy section alone (from: that file), as a session started there
+// loads it: the base defaults with the keys that section sets (loadSection reads the section and
+// git.refusals, the file's other keys unread), so nothing of the guard's allow or identities
+// reaches that push. refusals is that file's git.refusals (ADR 0039), the one git key read there,
+// balanced when it sets none; the loaded policy's own level otherwise. That section or that level
+// malformed, or the file unreadable, is an error naming it; no file there keeps the guard's own
+// section (the row's limit).
 const NOT_OWN_TOP = 'confirm the pushed repository\'s own top-level (a --work-tree, or a work tree, that is not its own); ' +
   'push it with git -C <its top-level> and no --work-tree';
 function privacyFor(scan, g, policy) {
-  const own = { privacy: policy.privacy, from: null };
+  const own = { privacy: policy.privacy, refusals: policy.git.refusals, from: null };
   const pushed = commonDir(scan, g);
   const mine = commonDir(scan, plainContext(path.resolve(__dirname, '..', '..')));
   const pushedId = pushed === null ? null : dirId(pushed);
@@ -485,7 +488,11 @@ function privacyFor(scan, g, policy) {
   const theirs = loadSection(file, 'privacy');
   if (theirs.error) return { error: `load the pushed repository's own policy (${theirs.error})` };
   if (theirs.source === null) return own;
-  return { privacy: Object.assign({}, DEFAULTS.privacy, theirs.section || {}), from: file };
+  return {
+    privacy: Object.assign({}, DEFAULTS.privacy, theirs.section || {}),
+    refusals: theirs.refusals === undefined ? DEFAULTS.git.refusals : theirs.refusals,
+    from: file,
+  };
 }
 
 // What the scan finds in what this push sends: { hits, from } or { error }; from is the pushed

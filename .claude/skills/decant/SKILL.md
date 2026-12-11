@@ -20,7 +20,7 @@ ideas, findings and reference. Everything below runs in the new project's clone.
    `git remote rename origin hatchery`, then `git remote add origin <new project remote>`. If
    `origin` is already the project, add `git remote add hatchery https://github.com/jasondorjeshort/hatchery.git`.
    The second remote is always named `hatchery`; the `update-from-hatchery` skill relies on it.
-   After the rename run `git branch --unset-upstream` (step 9 checks it): the rename carries the branch's upstream
+   After the rename run `git branch --unset-upstream` (step 10 checks it): the rename carries the branch's upstream
    to `hatchery`, and a bare `git push` would then go to Hatchery. The first push sets `origin`
    (the pusher's `git push -u origin <checked-sha>:refs/heads/<branch>`, then `git branch --set-upstream-to=origin/<branch>`, since `-u` sets none from a sha). Then `git fetch --prune hatchery`, before any
    other step (ADR 0018).
@@ -78,7 +78,7 @@ ideas, findings and reference. Everything below runs in the new project's clone.
    identity) and run `git config core.hooksPath .claude/hooks/git`, in that order.
 6. The handoff. Ask the owner one question, in these words: "Will more than one session work this
    branch at the same time?" (ADR 0015: the shape follows the writer count; the answer goes in the
-   commit body of step 10). Before the architect's brief for `docs/design/00-vision.md`, either
+   commit body of step 11). Before the architect's brief for `docs/design/00-vision.md`, either
    branch, interview the owner with AskUserQuestion on implementation, UX, edge cases and
    tradeoffs; the brief carries the answers, and since a later session writes that brief, they go on
    the handoff's Next line for `00-vision.md`. Then one of:
@@ -126,21 +126,44 @@ ideas, findings and reference. Everything below runs in the new project's clone.
    citation and replaces `LICENSE`.
 8. `.claude/settings.json`: keep as is. `.claude/rules/`: keep `docs.md`; add language rules
    later per `docs/hatchery/reference/claude-rules.md`.
-9. Verify: `git status --short` shows only the intended edits; `node .claude/hooks/policy.js
-   --claude-check` prints no `FAIL` (every section imported once, every import resolving; a
-   `CLAUDE.md` in step 4's shape is under the 40 and 190 guidelines, so a `WARN` there is
-   advice: something added belongs in another file);
-   stage the handoff first, since the commit step takes it anyway (`git add docs/HANDOFF.md` and,
-   where it exists, `git add docs/handoff/`), so an untracked stream file is checked too; then the
-   two command lines of pusher check 7 (`.claude/agents/pusher.md`) print no `FAIL` (they
-   hold in both handoff shapes), and in the split shape `node .claude/hooks/handoff-map.js --check`
-   ends `0 stale`; `node .claude/hooks/policy.js` exits 0; `git config --get
-   branch.<branch>.remote` prints nothing or `origin`, never `hatchery`; `git config
-   core.hooksPath` prints `.claude/hooks/git`.
-10. Commit via the runner (`commit` skill): subject `Decant <project> from Hatchery`, body naming
+9. The guard's level (ADR 0039, its contract section 10), after the policy of step 5 is written.
+   First `node .claude/hooks/policy.js` must print `"refusals"` under `git`: the hooks in place
+   know the key (an older guard rejects it and denies every git command); if it does not, write
+   nothing and report it. The main session asks the owner once with AskUserQuestion, header
+   `git-guard`, in exactly these words:
+
+   ```
+   Question: How should git-guard weigh convenience against safety in this project?
+     You can change it later: git.refusals in .claude/hooks/policy.json.
+   - Balanced (Recommended): Agents settle most refusals themselves; an independent agent
+     judges privacy hits and records what is safe. You are asked when it is unsure, and about
+     your own machine and account names.
+   - Broad: Agents settle every refusal themselves and you are never asked; when the judge
+     is unsure, the text is fixed instead. Force pushes, history rewrites, skipped hooks and
+     secrets stay refused.
+   - Strict: Agents may fix a refusal but never allow one: every privacy allowance is yours,
+     and only the runner commits.
+   ```
+
+   Write the answer as `git.refusals` in `.claude/hooks/policy.json`: `"balanced"`, `"broad"` or
+   `"strict"`. No answer, or one that is none of the three, leaves the key unset, which reads as
+   balanced. `node .claude/hooks/policy.js` then prints the level.
+10. Verify: `git status --short` shows only the intended edits; `node .claude/hooks/policy.js
+    --claude-check` prints no `FAIL` (every section imported once, every import resolving; a
+    `CLAUDE.md` in step 4's shape is under the 40 and 190 guidelines, so a `WARN` there is
+    advice: something added belongs in another file);
+    stage the handoff first, since the commit step takes it anyway (`git add docs/HANDOFF.md` and,
+    where it exists, `git add docs/handoff/`), so an untracked stream file is checked too; then the
+    two command lines of pusher check 7 (`.claude/agents/pusher.md`) print no `FAIL` (they
+    hold in both handoff shapes), and in the split shape `node .claude/hooks/handoff-map.js --check`
+    ends `0 stale`; `node .claude/hooks/policy.js` exits 0; `git config --get
+    branch.<branch>.remote` prints nothing or `origin`, never `hatchery`; `git config
+    core.hooksPath` prints `.claude/hooks/git`.
+11. Commit via the runner (`commit` skill): subject `Decant <project> from Hatchery`, body naming
     the files written and the handoff answer of step 6 with the shape it gave. Do not push; the user
     decides when.
-11. Report: remotes, files changed, policy choices, handoff shape, first design step.
+12. Report: remotes, files changed, policy choices, the level of step 9, handoff shape, first
+    design step.
 
 ## Rules
 

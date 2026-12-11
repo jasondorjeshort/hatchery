@@ -103,23 +103,27 @@ Everything below runs in a private clone of the project, on its default branch, 
     one row per replaced section and per base-owned file the project edits (not `policy.json`, which
     is the project's). The Decision records step 3's hooks outcome (chained or declined). Add it
     to "Decisions so far".
-11. Verify: `git status --short` lists only the paths above; `grep -rn "^<<<<<<<\|^>>>>>>>" .` empty;
+11. The guard's level (ADR 0039, its contract section 10), after step 3 brought the hooks and wrote
+    the policy: the `decant` skill's step "The guard's level", from the main session, its question
+    in those words.
+    No answer leaves `git.refusals` unset.
+12. Verify: `git status --short` lists only the paths above; `grep -rn "^<<<<<<<\|^>>>>>>>" .` empty;
     `node .claude/hooks/policy.js --claude-check` prints no `FAIL`; stage the handoff first, since the commit step takes it anyway (`git add docs/HANDOFF.md` and,
     where it exists, `git add docs/handoff/`), so an untracked stream file is checked too; then the
     two command lines of pusher check 7 (`.claude/agents/pusher.md`)
     print no `FAIL` (both handoff shapes), and in the split shape `node .claude/hooks/handoff-map.js
     --check` ends `0 stale`; `node .claude/hooks/usage-gate.js < /dev/null`
     exits 0; `node -e "JSON.parse(require('fs').readFileSync('.claude/settings.json','utf8'))"`.
-12. Commit from the main session (the runner and git-guard are not loaded until restart): stage the
+13. Commit from the main session (the runner and git-guard are not loaded until restart): stage the
     paths explicitly, subject `Adopt the Hatchery practice at <short BASE>`, body listing copied,
     merged, added, and decided items, `Co-Authored-By` trailer. Do not push; the user decides.
-13. Tell the user to restart Claude Code so hooks, status line, agents, and skills load; the first
-    session then runs step 11's node checks again and launches nothing until the status line shows usage.
+14. Tell the user to restart Claude Code so hooks, status line, agents, and skills load; the first
+    session then runs step 12's node checks again and launches nothing until the status line shows usage.
 
 ## Report
 
 Preconditions checked; `BASE`; files copied, merged (how), added; each contradiction and the user's
-decision; the license decision; files over the 300-line guideline and their fate; the handoff answer and the shape it gave; the ADR number; what to do after
+decision; the license decision; files over the 300-line guideline and their fate; the handoff answer and the shape it gave; the level of step 11; the ADR number; what to do after
 restart. Hand-merge steps a model cannot decide alone go to the user with both versions quoted.
 
 ## Rules
