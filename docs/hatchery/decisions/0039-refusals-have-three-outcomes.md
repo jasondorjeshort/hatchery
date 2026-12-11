@@ -1,12 +1,14 @@
 # 0039. A git-guard refusal has three outcomes, weighed by a level the project chooses
 
 Date: 2026-12-09
-Status: accepted. Open for the owner: the floor at `broad` (Open, below), the setup question
-(sibling 10) and the escalation message (sibling 6).
+Status: accepted
 
 Record: a proposal numbered 0039, its critic review (3 blocking, 8 serious, 5 minor; 15 accepted,
 1 in part) and a finding on prior art for reviewable refusals, all kept in the base's workshop. The
-owner answered the proposal's forks and added the levels on 2026-12-09. Tests, files, texts, the
+owner answered the proposal's forks and added the levels on 2026-12-09. On 2026-12-11 the owner
+settled what was left: the floor holds at every level (item 2), the setup question is approved
+(sibling 10), the escalation message and its plain words are the owner's wording, and the floor
+advice at `broad` names only the fix path (sibling 6). Tests, files, texts, the
 level table, migration, cases, evidence and the build are in [the sibling](0039-outcomes-contract.md).
 
 Supersedes in part [ADR 0018](0018-personal-data-never-leaves-the-machine.md) (who lifts a hit),
@@ -57,8 +59,8 @@ know makes the policy malformed. No floor rule may fall to another spelling of t
      never asks the owner. `strict` keeps today's refusals and makes every allowance the owner's.
    - Items 2 to 6 describe `balanced`. Sibling 1 gives every class at every level, and sibling 10
      gives the key, the setup and the question.
-2. **Refuse: the floor.** No agent lifts these; the owner lifts them from a terminal. The fix path
-   stays open to every agent.
+2. **Refuse: the floor.** No agent lifts these, at any level; the owner lifts them from a terminal.
+   The fix path stays open to every agent, and at `broad` it is the only way the advice names.
 
    | Refused | Why |
    |---|---|
@@ -92,23 +94,28 @@ know makes the policy malformed. No floor rule may fall to another spelling of t
    a tracked literal for `email`, a machine-local fingerprint for `host` and `home`. The first
    verdict on a hit binds. An added `privacy.allow` line that no applied verdict names is itself a
    scan hit, for every caller.
-6. **Ask the owner** about an `owner` verdict (one message per push, sibling 6), a second refusal on
-   a judged hit, a `word` hit (this machine's names), the identities file, `privacy.identities`, the
-   never list, the user allow file, and a `secret` the owner wants to keep. The answer is recorded in
-   the verdict file, and `--allow` applies a `lift`.
+6. **Ask the owner**, by one of two paths:
+   - The escalation message (one per held push or judged text, sibling 6) lists the verdict file's
+     hits that are left to the owner: an `owner` verdict, a second refusal on a judged hit, and at
+     `strict` the judge's drafts. The owner replies `ok`, `fix` or `stop` per item; the coordinator
+     records that on the hit as `lift`, `fix` or `keep`, and `--allow` applies a `lift`.
+   - A `word` hit (this machine's names), the identities file, `privacy.identities`, the never
+     list, the user allow file, and a `secret` the owner wants to keep take no such reply. The main
+     session asks, and the answer is its own edit of the owner's file, or `--allow-owner` for a
+     `privacy.allow` literal.
 7. **The log** (sibling 7). Every line gains `outcome`. Pass lines carry the rule, the test,
    `session_id` and `tool_use_id`. `git-guard.js --explain '<command>'` prints a decision without
    running anything.
 8. **The build.** Ten passes in sibling 8's order. In each, the harness cases come first (`GO`,
    `PJ`), then one writer, one review, one commit.
 
-**Open for the owner: the floor at `broad`.** "Always agentic" can be read two ways: `broad` hands
-the floor to the judge, or the floor stays absolute at every level. Recommended: absolute. Each
-floor item is irreversible or switches the scan off, so a judge's error on one cannot be undone, and
-a judged `--no-verify` would skip the scan of commits no judge read. The floor fired twice in 50
-refusals. An agentic way on already exists: the fix path, and `git.push.forceWithLease` for declared
-branches. Until the owner answers, the floor's code stays as it is; a "judge" answer adds pass P11
-(sibling 8).
+**The floor at `broad`.** The floor is absolute at every level (the owner, 2026-12-11): "always
+agentic" covers every refusal outside it. Each floor item is irreversible or switches the scan off,
+so a judge's error on one cannot be undone, and a judged `--no-verify` would skip the scan of
+commits no judge read. The floor fired twice in 50 refusals. An agentic way on already exists: the
+fix path, and `git.push.forceWithLease` for declared branches. The floor's tests stay as they are.
+Only its advice differs at `broad`: it names the fix path and does not tell the agent to ask the
+owner, who is never asked there (sibling 6).
 
 Out of scope: retiring rule 19's tests, which needs its own record stating the bypass; ADR 0021
 item 4, unbuilt for ADR 0036 item 6's reason; a pre-push test by ref; a judge for every refusal; a
@@ -133,8 +140,10 @@ a log field) is in sibling 11.
 - Costs: the guard does not shrink, since rule 19's tests remain as the largest class left. Commit
   discipline rests on the `commit` skill and the one review. A judged `host` or `home` lift holds on
   one machine. A wrong `allow` publishes a value, bounded by the narrow entry, the binding verdict
-  and the tripwire. `broad` trades the owner's word for a judge's on `word` hits and identities. The
-  key is written only after an update brings hooks that read it.
+  and the tripwire. `broad` trades the owner's word for a judge's on `word` hits and identities.
+  A floor refusal there names only the fix path: the owner can still run the command from a
+  terminal, but agents are not told to ask. The key is written only after an update brings hooks
+  that read it.
 - To maintain: the level table, the read-only list, the dirty-tree tests, two owner files, the
   verdict format and the CLI. Supersede this record when rule 19 is retired, or when a prediction
   below fails.

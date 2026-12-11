@@ -1,7 +1,7 @@
 # 0006. Hook policy lives in one file beside the hooks
 
 Date: 2026-10-13
-Status: accepted, superseded in part by 0016, 0017, 0021, 0022 and 0025; amended by 0039 (the key git.refusals)
+Status: accepted, superseded in part by 0016, 0017, 0021, 0022 and 0025
 Superseded in part by [0016](0016-base-owned-and-project-owned-files.md), 2026-10-17: the sentence
 under the key table that keeps the 150-line `CLAUDE.md` cap a constant in `post-edit.js` (the
 project file's caps are 40 and 190, in `policy.js`, lifted by `edit.capExempt` naming `CLAUDE.md`),
@@ -21,6 +21,8 @@ where a project sets a meter's `finish` above it: an agent type on `usage.finish
 and a grant lifts both. The keys are additions whose defaults keep the old behaviour; the key table and the
 fail-mode table take their rows in place when the code lands. Everything else stands.
 Withdrawn by [0027](0027-wave-lead-withdrawn.md), 2026-11-24: `usage.hold` stops every caller alike; the keys stay, read by nothing.
+Amended by [0039](0039-refusals-have-three-outcomes.md), 2026-12-09, by additions only: one key,
+`git.refusals`; the key table takes its row in place when the code lands.
 
 The key table and "The HOLD override" section are living: they are amended in place as keys and
 formats change, and keep the provenance notes a decision record carries (the projects a key came
