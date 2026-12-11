@@ -1174,7 +1174,7 @@ const GV = [
     const hash = require('crypto').createHash('sha256').update(line).digest('hex').slice(0, 16);
     const keys = Object.keys(e).sort().join(' ');
     return (l.length === 1 && e.hook === 'git-guard' && e.rule === 19 && e.test === 'alone' && e.caller === 'coder' && e.dialect === 'bash' &&
-      e.hash === hash && keys === 'caller dialect hash hook rule t test' && !Number.isNaN(Date.parse(e.t))) || JSON.stringify(l);
+      e.hash === hash && keys === 'caller dialect hash hook outcome rule t test' && !Number.isNaN(Date.parse(e.t))) || JSON.stringify(l);
   });
   logCase('GL02', 'rule 19 tests and rule 20\'s shared line in the log: value, group, as-if with as and held, shared with why and sub, a rule with its sub', () => {
     const f = fileOf('tests');
@@ -1206,7 +1206,7 @@ const GV = [
     const l = readLog(path.join(h, '.claude', 'git-guard-denials.jsonl'));
     return (denied(r) && l && l.length === 1 && l[0].rule === 5) || `denied ${denied(r)}, log ${JSON.stringify(l)}`;
   });
-  logCase('GL06', '--denials: a count per rule and test, then the lines newest last; --days drops older lines', () => {
+  logCase('GL06', '--denials: a count per outcome, rule and test, then the lines newest last; --days drops older lines', () => {
     const f = fileOf('read');
     const day = 86400000;
     const at = (d) => new Date(Date.now() - d * day).toISOString();
@@ -1220,7 +1220,7 @@ const GV = [
     const r = cli([], { HOOK_DENY_LOG: f });
     const out = r.out.split('\n');
     const head = out[0].startsWith('git-guard: 3 denials in the last 30 days') && out[0].includes('1 unreadable lines skipped');
-    const counts = out[1].trim() === '2  git-guard rule 19 alone' && out[2].trim() === '1  git-guard rule 20 shared';
+    const counts = out[1].trim() === '2  refused  git-guard rule 19 alone' && out[2].trim() === '1  refused  git-guard rule 20 shared';
     const order = out[3].includes('rule 20 shared (why subcommand; sub fetch)') && out[5].includes('line 00000000000000a1');
     const r60 = cli(['--days', '60'], { HOOK_DENY_LOG: f });
     return (r.code === 0 && head && counts && order && r60.out.startsWith('git-guard: 4 denials in the last 60 days')) || `exit ${r.code}: ${r.out} | ${r60.out}`;
@@ -1257,6 +1257,106 @@ const GV = [
     const d = cli(['--prune', '30'], { HOOK_DENY_LOG: logDir });
     return (d.code === 1 && d.err.startsWith('git-guard --denials: cannot read') && !d.err.includes('internal error')) || `directory: exit ${d.code} ${d.err}`;
   });
+
+  // ADR 0039 item 7, pass P1: every guard line carries its outcome, the payload's session_id and
+  // tool_use_id ride on it when present, --denials counts by outcome, --explain prints a decision.
+  const guardRunWith = (command, extra, env) => {
+    const input = Object.assign({ hook_event_name: 'PreToolUse', tool_name: 'Bash', cwd: repoMain, tool_input: { command } }, extra);
+    return run('git-guard', JSON.stringify(input), envWith(Object.assign({ HOOK_POLICY_FILE: POLICIES.hatchery, HOME: guardHome, USERPROFILE: guardHome }, env)));
+  };
+  const explain = (command, more, env) => {
+    const r = spawnSync(NODE, [path.join(HOOKS, 'git-guard.js'), '--explain', command, '--cwd', repoMain, ...(more || [])], { encoding: 'utf8', timeout: 30000, input: 'not read',
+      env: envWith(Object.assign({ HOOK_POLICY_FILE: POLICIES.hatchery, HOME: guardHome, USERPROFILE: guardHome }, env)) });
+    let j = null;
+    try { j = JSON.parse(r.stdout || ''); } catch (_) { j = null; }
+    return { code: r.status, out: r.stdout || '', err: r.stderr || '', j };
+  };
+  const nowAt = (s) => new Date(Date.now() - s * 1000).toISOString();
+  logCase('GL30', 'a refused guard line carries outcome "refused"', () => {
+    const f = fileOf('outcome');
+    guardRun('git reset --hard', { HOOK_DENY_LOG: f });
+    const l = readLog(f) || [];
+    return (l.length === 1 && l[0].outcome === 'refused') || JSON.stringify(l);
+  });
+  logCase('GL31', 'the payload\'s session_id and tool_use_id are logged as session and toolUseId', () => {
+    const f = fileOf('ids');
+    guardRunWith('git reset --hard', { session_id: 'sess-0001', tool_use_id: 'toolu_0001' }, { HOOK_DENY_LOG: f });
+    const l = readLog(f) || [];
+    return (l.length === 1 && l[0].session === 'sess-0001' && l[0].toolUseId === 'toolu_0001') || JSON.stringify(l);
+  });
+  logCase('GL32', 'a payload without session_id or tool_use_id logs neither key', () => {
+    const f = fileOf('noids');
+    guardRun('git reset --hard', { HOOK_DENY_LOG: f });
+    const l = readLog(f) || [];
+    return (l.length === 1 && !('session' in l[0]) && !('toolUseId' in l[0])) || JSON.stringify(l);
+  });
+  logCase('GL33', '--denials counts lines by outcome, rule and test: a refused and a passed line of one rule are two counts', () => {
+    const f = fileOf('by-outcome');
+    const base = { hook: 'git-guard', caller: 'main', dialect: 'bash' };
+    const lines = [
+      Object.assign({ t: nowAt(30), rule: 20, test: 'shared', outcome: 'refused', hash: '00000000000000b1' }, base),
+      Object.assign({ t: nowAt(20), rule: 20, test: 'fetch-readonly', outcome: 'passed', hash: '00000000000000b2' }, base),
+      Object.assign({ t: nowAt(10), rule: 20, test: 'fetch-readonly', outcome: 'passed', hash: '00000000000000b3' }, base),
+    ];
+    fs.writeFileSync(f, `${lines.map((l) => JSON.stringify(l)).join('\n')}\n`);
+    const r = cli([], { HOOK_DENY_LOG: f });
+    const counts = r.out.split('\n').filter((l) => /^\s*\d+\s{2}/.test(l));
+    const passed = counts.find((l) => /passed/.test(l) && /rule 20/.test(l) && /fetch-readonly/.test(l));
+    const refused = counts.find((l) => /refused/.test(l) && /rule 20/.test(l) && /shared/.test(l));
+    const head = r.out.split('\n')[0].startsWith('git-guard: 1 denials and 2 passes');
+    return (r.code === 0 && head && counts.length === 2 && passed && /^\s*2\s/.test(passed) && refused && /^\s*1\s/.test(refused)) || `exit ${r.code}: ${r.out}`;
+  });
+  logCase('GL34', '--denials reads a line with no outcome (written before P1) as refused', () => {
+    const f = fileOf('legacy');
+    fs.writeFileSync(f, `${JSON.stringify({ t: nowAt(5), hook: 'git-guard', rule: 19, test: 'alone', caller: 'main', dialect: 'bash', hash: '00000000000000c1' })}\n`);
+    const r = cli([], { HOOK_DENY_LOG: f });
+    const counts = r.out.split('\n').filter((l) => /^\s*\d+\s{2}/.test(l));
+    return (r.code === 0 && counts.length === 1 && /refused/.test(counts[0]) && /rule 19/.test(counts[0]) && /alone/.test(counts[0])) || `exit ${r.code}: ${r.out}`;
+  });
+  logCase('GL35', '--explain on a refused command prints JSON with decision deny, the rule and the reason, exit 0', () => {
+    const r = explain('git reset --hard');
+    return (r.code === 0 && r.j && r.j.decision === 'deny' && r.j.rule === 5 && typeof r.j.reason === 'string' && r.j.reason.startsWith('git-guard:')) || `exit ${r.code}: ${r.out} ${r.err}`;
+  });
+  logCase('GL36', '--explain on an allowed command prints JSON with decision allow, exit 0', () => {
+    const r = explain('git status');
+    return (r.code === 0 && r.j && r.j.decision === 'allow') || `exit ${r.code}: ${r.out} ${r.err}`;
+  });
+  logCase('GL37', '--explain with --agent applies the caller\'s policy: a coder\'s commit is denied under rule 4, a runner\'s is allowed', () => {
+    const c = explain('git commit -m x', ['--agent', 'coder']);
+    const u = explain('git commit -m x', ['--agent', 'runner']);
+    return (c.j && c.j.decision === 'deny' && c.j.rule === 4 && u.j && u.j.decision === 'allow') || `coder: ${c.out} ${c.err}; runner: ${u.out} ${u.err}`;
+  });
+  logCase('GL38', '--explain runs nothing from the command and writes no log line, refused or allowed', () => {
+    const f = fileOf('explain');
+    const marker = path.join(logDir, 'explain-marker');
+    const a = explain(`git status; echo x > "${marker}"`, [], { HOOK_DENY_LOG: f });
+    const b = explain('git reset --hard', [], { HOOK_DENY_LOG: f });
+    return (a.code === 0 && b.code === 0 && b.j && b.j.decision === 'deny' && !fs.existsSync(marker) && !fs.existsSync(f)) || `exit ${a.code}/${b.code}, marker ${fs.existsSync(marker)}, log ${fs.existsSync(f)}: ${a.out} ${b.out}`;
+  });
+  logCase('GL39', '--explain --dialect powershell reads the command as PowerShell: the call operator before git does not hide a reset --hard (rule 5)', () => {
+    const r = explain('& git reset --hard', ['--dialect', 'powershell']);
+    return (r.code === 0 && r.j && r.j.decision === 'deny' && r.j.rule === 5) || `exit ${r.code}: ${r.out} ${r.err}`;
+  });
+  // Git Bash hands HOOK_DENY_LOG=/dev/null to node as nul, and node opens a relative nul as a file of
+  // that name in the working directory; the guard reads it as the null device. (A literal /dev/null
+  // is mapped too, but not tried here: a guard without the mapping would write C:\dev\null.)
+  if (process.platform === 'win32') {
+    logCase('GL40', 'HOOK_DENY_LOG nul on Windows is the null device: a deny leaves no file named nul in the working directory', () => {
+      const d = path.join(logDir, 'nul-cwd');
+      fs.mkdirSync(d, { recursive: true });
+      const input = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', cwd: repoMain, tool_input: { command: 'git reset --hard' } });
+      const bad = [];
+      for (const v of ['nul', 'NUL']) {
+        const r = spawnSync(NODE, [path.join(HOOKS, 'git-guard.js')], { cwd: d, input, encoding: 'utf8', timeout: 30000,
+          env: envWith({ HOOK_POLICY_FILE: POLICIES.hatchery, HOME: guardHome, USERPROFILE: guardHome, HOOK_DENY_LOG: v }) });
+        const dec = r.status === 0 ? parseDecision(r.stdout) : null;
+        const left = fs.readdirSync(d);
+        if (!(dec && dec.decision === 'deny' && left.length === 0)) bad.push(`${v}: exit ${r.status}, left ${JSON.stringify(left)}`);
+        for (const n of left) fs.rmSync(path.join(d, n), { force: true, recursive: true });
+      }
+      return bad.length === 0 || bad.join('; ');
+    });
+  } else if (selected('GL40')) { skipped++; noteGroup('GL40'); process.stdout.write('SKIP GL40 nul is the null device on Windows only\n'); }
 }
 
 // Policy file: malformed denies every git command (and nothing else); absent means the defaults.

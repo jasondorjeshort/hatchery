@@ -210,23 +210,43 @@ word as a command because it is unquoted or sits in text handed to a shell. If n
 git, tell the user it is a false positive.` Decision: the note asks for a report rather than a
 rewording, so a deny message never teaches the reader how to get past the guard.
 
-Deny log (ADR 0035 item 5, sibling 5; a diagnostic, not a promised surface). After the decision is
-on stdout, each deny appends one JSON line to `<home>/.claude/git-guard-denials.jsonl` (the home is
-`HOME`, then `USERPROFILE`; with neither, nothing is written), or to the file `HOOK_DENY_LOG` names:
-`t`, `hook`, `rule` (a number, or `policy` for a malformed policy), `test` (rule 19: `hidden`,
-`value`, `group`, `alone`, `as-if` with `as` (and `held`), `argument`, `subcommand`, `depth`, `readings`; rule
-20: `shared` with `why`; `hits` with `classes`; `error`), `sub` (the subcommand judged, where seen;
-for a shared line the company's, for git by name; `other` for a word that is no known git
-subcommand), `caller`, `dialect` and `hash` (16 hex digits of
-the SHA-256 of the command line, so repeats can be counted); never the command's text, a path or a
-match. The write sits in a try of its own: a failure is dropped and changes no decision or exit code.
+Deny log (ADR 0035 item 5, sibling 5; ADR 0039 item 7, sibling 7; a diagnostic, not a promised
+surface). After the decision is on stdout, each deny appends one JSON line to
+`<home>/.claude/git-guard-denials.jsonl` (the home is `HOME`, then `USERPROFILE`; with neither,
+nothing is written), or to the file `HOOK_DENY_LOG` names (on Windows a value of `nul` or
+`/dev/null` is the null device, since Git Bash hands `/dev/null` to node as `nul` and node would
+open that as a file in the working directory): `t`, `hook`, `rule` (a number, or `policy` for a
+malformed policy), `test` (rule 19: `hidden`, `value`, `group`, `alone`, `as-if` with `as` (and
+`held`), `argument`, `subcommand`, `depth`, `readings`; rule 20: `shared` with `why`; `hits` with
+`classes`; `error`), `sub` (the subcommand judged, where seen; for a shared line the company's,
+for git by name; `other` for a word that is no known git subcommand), `hash` (16 hex digits of the
+SHA-256 of the command line, so repeats can be counted), `outcome` (`refused`), `caller`,
+`dialect`, and `session` and `toolUseId` (the payload's `session_id` and `tool_use_id`, each
+absent when the payload has none); never the command's text, a path or a match. When a line is
+allowed, each of ADR 0039's tests 2(b) to 2(f) that accepted a part of it (`notePass`) appends a
+pass line of the same shape with `outcome` `passed` and `test` one of `fetch-readonly`,
+`hook-active`, `clean-tree`, `reachable`, `config-read` or `config-file`; a refused line writes no
+pass line. Each write sits in a try of its own: a failure is dropped and changes no decision or
+exit code.
 The scan's CLI appends a line of its own to the same file for a run that ends in hits or an error (ADR 0036 item 7; the scan's spec, section 3): `t`, `hook` (`privacy-scan`), `mode`, `test` (`hits` or `error`) and with `hits` `classes`; rule 20's use of the module appends none.
 `node .claude/hooks/git-guard.js --denials [--json] [--days <n>]` reads it (30 days by default: a
-count per rule and test, a scan line counted under `privacy-scan <mode> <test>` with its classes, then the lines, newest last; `--json` the lines as stored), and `--denials
---prune <days>` rewrites it without its dated lines older than that, keeping lines it cannot read,
-by a temporary file and rename (a symbolic link followed, an absent file left absent, a failure
-reported in the CLI's own words with exit 1). With an argument
-the script is that CLI and reads no stdin; a bad argument exits 2 with the usage.
+head line counting denials, and passes when there are any; a count per outcome, rule and test, as
+`<n>  <outcome>  git-guard rule <rule> <test>`, a line with no `outcome` (the scan's, or one
+written before ADR 0039) counted as `refused`, a scan line under `privacy-scan <mode> <test>` with
+its classes; then the lines, newest last, each with its outcome; `--json` the lines as stored),
+and `--denials --prune <days>` rewrites it without its dated lines older than that, keeping lines
+it cannot read, by a temporary file and rename (a symbolic link followed, an absent file left
+absent, a failure reported in the CLI's own words with exit 1).
+`node .claude/hooks/git-guard.js --explain '<command>' [--agent <type>] [--cwd <dir>] [--dialect
+bash|powershell]` prints the hook's decision for that command as JSON, as the named agent (the
+main session without `--agent`), in that directory (the current one without `--cwd`), in that
+dialect (`bash` by default), under the policy the hook would load (`HOOK_POLICY_FILE` included):
+`{ "decision": "allow" }`, with `passed` (the pass lines' fields) when a test accepted part of it,
+or `{ "decision": "deny", "rule", ..., "reason" }`, the deny log's fields of that deny without the
+hash, and the reason as the hook gives it. It exits 0 either way, runs only the read-only git (and
+`gh`) the rules run, never the command, and writes no log line; an internal error exits 1 with
+the reason on stderr (the hook would block that command). With an argument the script is one of
+these CLIs and reads no stdin; a bad argument exits 2 with the usage.
 
 Failure: any exception, unparseable stdin (empty included) or a missing module writes `git-guard:
 internal error (<message>); command not run. Fix the hook or ask the user to run it.` to stderr and
@@ -256,7 +276,7 @@ words, `\c`, `#` and quotes, a long run of options, past the cap, and an expansi
 `-S`, as its text, as an option's value or in an assignment, refused, with the over-deny it costs); GV the case list of ADR 0035 (its sibling's section 6 points here), each
 line with its verdict (`allow*` cases name the form that passes by design), the misread line
 reduced, and the reproductions of the build's review with an allow beside each; GW the refusal sentences of rule 19's tests and rule 20's shared line and error prefix; GL
-the deny log and its reader; GF
+the deny log, its reader and `--explain`; GF
 malformed and absent policy files (GF07 and GF08 a malformed `git.integrate`); GI the
 `git.integrate` entry (a subagent's `pull`, `merge --ff-only`, `merge`, `rebase` and their
 `--continue` allowed on `main` under the task-branches example while `commit`, `cherry-pick`,
@@ -300,7 +320,7 @@ accepted as a hook name), and with `usage-gate` or `statusline` `--home <dir>` (
 USERPROFILE set to it, `CLAUDE_CONFIG_DIR` removed) and `--config-dir <dir>` (`CLAUDE_CONFIG_DIR`
 set to it). Every hook the harness spawns logs its denials to a scratch file (`HOOK_DENY_LOG`;
 `--input` to the null device unless the caller sets it).
-`node .claude/hooks/git-guard.js --denials` reads the guard's deny log (above).
+`node .claude/hooks/git-guard.js --denials` reads the guard's deny log, and `--explain '<command>'` prints the guard's decision for a command (above).
 `node .claude/hooks/policy.js [file]` prints the effective policy or the error;
 `node .claude/hooks/policy.js --cap-check <listfile>` is pusher check 7's per-file size line (ADR
 0030: sizes are guidelines; one WARN per file over its guideline: `WARN <path>: N lines; guideline

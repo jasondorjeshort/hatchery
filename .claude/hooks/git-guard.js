@@ -9,13 +9,17 @@
 // the deny log: ADR 0035 and its sibling 0035-guard-tests.md.
 // Test harness: node .claude/hooks/test-hooks.js
 // Deny log: node .claude/hooks/git-guard.js --denials [--json] [--days <n>] (30 by default) prints a
-// count per rule and test (a privacy-scan CLI line under privacy-scan <mode> <test>, ADR 0036 item 7),
-// then the lines; --denials --prune <days> drops older lines. With an
-// argument the script is that CLI and reads no stdin.
+// count per outcome, rule and test (a privacy-scan CLI line under privacy-scan <mode> <test>, ADR 0036
+// item 7; a line with no outcome counts as refused), then the lines; --denials --prune <days> drops
+// older lines. node .claude/hooks/git-guard.js --explain '<command>' [--agent <type>] [--cwd <dir>]
+// [--dialect bash|powershell] prints the decision as JSON and writes no log line (ADR 0039 item 7).
+// With an argument the script is one of these CLIs and reads no stdin.
 //
-// Allow: exit 0, no stdout. Deny: exit 0 with permissionDecision "deny" JSON, then one line appended
-// to <home>/.claude/git-guard-denials.jsonl (or the file HOOK_DENY_LOG names): the rule, the test, the
-// subcommand and a hash of the line, never its text; a failed write is dropped.
+// Allow: exit 0, no stdout, and one pass line (outcome "passed") appended to the log below for each
+// ADR 0039 test that accepted part of the line (notePass). Deny: exit 0 with permissionDecision "deny" JSON, then one line appended
+// to <home>/.claude/git-guard-denials.jsonl (or the file HOOK_DENY_LOG names): the outcome, the rule,
+// the test, the subcommand, the payload's session and tool use ids and a hash of the line, never its
+// text; a failed write is dropped.
 // Its own failure (unparseable input, an exception, a missing module): exit 2 with the reason on
 // stderr, which blocks with or without onFailure. A malformed policy file denies every git command.
 'use strict';
@@ -602,8 +606,9 @@ const CONFIG_ENV = /^GIT_CONFIG(_GLOBAL|_SYSTEM|_PARAMETERS)?$/i;
 
 // Ordered rules. test(inv, ctx) returns false to pass, true to deny with the rule's advice, a string
 // to deny with that advice instead, or { advice, prefix, log } (prefix replaces the rule's; log adds
-// fields to the deny log's line). ctx: { agent, policy, envConfig, company } (company(push): what
-// else on the line can change what that push sends, for rule 20, or null).
+// fields to the deny log's line). ctx: { agent, policy, envConfig, company, passes } (company(push):
+// what else on the line can change what that push sends, for rule 20, or null; passes: where
+// notePass records a test that accepted part of the line, or undefined).
 const RULES = [
   {
     n: 1, prefix: 'force push',
@@ -1399,9 +1404,22 @@ function heldCommandRefusal(cmd, dir, shellEnv, ctx, line, levels) {
 // The deny log's key for a line: a hash of its text, so repeats can be counted without the text.
 const lineHash = (t) => require('crypto').createHash('sha256').update(t).digest('hex').slice(0, 16);
 
+// Tests 2(b) to 2(f) of ADR 0039 (sibling, section 2) accept a command by a fact and record it here:
+// notePass(ctx, rule, test, sub) adds a pass line's own fields to ctx.passes, which the hook appends
+// to the log with outcome "passed" when the line is allowed (none is written for a refused line, and
+// --explain writes none). No test calls it yet; each pass from P4 on adds its caller.
+const PASS_TESTS = new Set(['fetch-readonly', 'hook-active', 'clean-tree', 'reachable', 'config-read', 'config-file']);
+function notePass(ctx, rule, test, sub) {
+  if (!PASS_TESTS.has(test)) throw new Error(`unknown pass test ${test}`);
+  const p = { rule, test };
+  if (sub !== undefined && sub !== SUBST) p.sub = GIT_SUBCOMMANDS.has(sub) ? sub : 'other';
+  if (ctx.passes) ctx.passes.push(p);
+}
+
 // The verdict for one command line: null (allow) or { reason, log } (log: the deny log's fields
-// for this deny, beyond the ones main adds).
-function decide(command, dialect, agent, cwd, loaded) {
+// for this deny, beyond the ones main adds). passes, when given, collects the pass lines' fields
+// (notePass) of the tests that accepted a part of the line.
+function decide(command, dialect, agent, cwd, loaded, passes) {
   const cmds = commandsOf(command, dialect, cwd);
   const mentionsGit = /(^|[^A-Za-z0-9_-])git(\.exe)?([^A-Za-z0-9_-]|$)/i.test(command);
   // In source order: { inv } for a git invocation (or a rule 19 refusal), { asIf, dir, text, count,
@@ -1461,7 +1479,7 @@ function decide(command, dialect, agent, cwd, loaded) {
     }
     return null;
   };
-  const ctx = { agent, policy: loaded.policy, envConfig, company };
+  const ctx = { agent, policy: loaded.policy, envConfig, company, passes };
   // Test (d), the as-if reading (asIfRefusal).
   const invs = [];
   for (const x of items) {
@@ -1498,14 +1516,25 @@ function decide(command, dialect, agent, cwd, loaded) {
 
 // ---------- the deny log (ADR 0035 item 5; a diagnostic, not a promised surface) ----------
 // <home>/.claude/git-guard-denials.jsonl, the home read as privacy-scan.js's ownerList reads it
-// (HOME, then USERPROFILE), or the file HOOK_DENY_LOG names; null when there is neither.
+// (HOME, then USERPROFILE), or the file HOOK_DENY_LOG names; null when there is neither. On Windows
+// a HOOK_DENY_LOG of nul or /dev/null is the null device: Git Bash hands /dev/null to a native program
+// as nul, and Node opens a relative nul as a file of that name in the working directory.
 function denyLogFile() {
-  if (process.env.HOOK_DENY_LOG) return process.env.HOOK_DENY_LOG;
+  const named = process.env.HOOK_DENY_LOG;
+  if (named) return process.platform === 'win32' && /^(nul|\/dev\/null)$/i.test(named) ? require('os').devNull : named;
   const home = process.env.HOME || process.env.USERPROFILE;
   return home ? path.join(home, '.claude', 'git-guard-denials.jsonl') : null;
 }
+// One log line: the time and hook, the fields of this outcome, then the payload's caller, dialect
+// and, when it carries them, its session_id and tool_use_id (ADR 0039 item 7).
+function logEntry(fields, outcome, meta) {
+  const e = Object.assign({ t: new Date().toISOString(), hook: 'git-guard' }, fields, { outcome, caller: meta.caller, dialect: meta.dialect });
+  if (meta.session) e.session = meta.session;
+  if (meta.toolUseId) e.toolUseId = meta.toolUseId;
+  return e;
+}
 // Appends one line. Called after the decision is on stdout; a failed write is dropped by the caller.
-function appendDenial(entry) {
+function appendLine(entry) {
   const file = denyLogFile();
   if (!file) return;
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -1514,7 +1543,8 @@ function appendDenial(entry) {
 
 // node .claude/hooks/git-guard.js --denials [--json] [--days <n>] | --denials --prune <days>
 const DENIALS_USAGE = 'usage: node .claude/hooks/git-guard.js --denials [--json] [--days <n>]\n' +
-  '       node .claude/hooks/git-guard.js --denials --prune <days>\n';
+  '       node .claude/hooks/git-guard.js --denials --prune <days>\n' +
+  '       node .claude/hooks/git-guard.js --explain \'<command>\' [--agent <type>] [--cwd <dir>] [--dialect bash|powershell]\n';
 function denialsCli(args) {
   const usage = (why) => { process.stderr.write(`git-guard: ${why}\n${DENIALS_USAGE}`); process.exit(2); };
   if (args[0] !== '--denials') usage(`unknown argument ${args[0]}`);
@@ -1560,26 +1590,66 @@ function denialsCli(args) {
   const cutoff = now - days * 86400000;
   const recent = parsed.filter((p) => dated(p) && p.at >= cutoff).sort((a, b) => a.at - b.at);
   if (json) { for (const p of recent) process.stdout.write(`${p.line}\n`); return; }
-  // The scan's own lines (ADR 0036 item 7) carry a mode in place of a rule.
+  // The scan's own lines (ADR 0036 item 7) carry a mode in place of a rule. A line with no outcome
+  // (the scan's, or the guard's written before ADR 0039) is a refusal.
+  const outcomeOf = (o) => (o.outcome === 'passed' ? 'passed' : 'refused');
   const keyOf = (o) => (o.hook === 'privacy-scan' ? `privacy-scan ${o.mode} ${o.test}` : `${o.hook || 'git-guard'} rule ${o.rule}${o.test ? ` ${o.test}` : ''}`);
   const counts = new Map();
-  for (const p of recent) counts.set(keyOf(p.o), (counts.get(keyOf(p.o)) || 0) + 1);
-  const out = [`git-guard: ${recent.length} denials in the last ${days} days (${file})${unreadable ? `, ${unreadable} unreadable lines skipped` : ''}`];
+  for (const p of recent) { const k = `${outcomeOf(p.o)}  ${keyOf(p.o)}`; counts.set(k, (counts.get(k) || 0) + 1); }
+  const passed = recent.filter((p) => outcomeOf(p.o) === 'passed').length;
+  const out = [`git-guard: ${recent.length - passed} denials${passed ? ` and ${passed} passes` : ''} in the last ${days} days (${file})${unreadable ? `, ${unreadable} unreadable lines skipped` : ''}`];
   for (const [k, n] of [...counts.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))) out.push(`${String(n).padStart(6)}  ${k}`);
   for (const { o } of recent) {
     const extra = ['as', 'held', 'why', 'sub'].filter((f) => o[f] !== undefined).map((f) => `${f} ${o[f]}`);
     if (o.classes) extra.push(`classes ${Object.entries(o.classes).map(([c, n]) => `${c} ${n}`).join(', ')}`);
     const who = [o.caller, o.dialect].filter((x) => x !== undefined).join(' ');
-    out.push(`${o.t}  ${keyOf(o)}${extra.length ? ` (${extra.join('; ')})` : ''}  ${who}${o.hash !== undefined ? `  line ${o.hash}` : ''}`);
+    out.push(`${o.t}  ${outcomeOf(o)}  ${keyOf(o)}${extra.length ? ` (${extra.join('; ')})` : ''}  ${who}${o.hash !== undefined ? `  line ${o.hash}` : ''}`);
   }
   process.stdout.write(`${out.join('\n')}\n`);
+}
+
+// node .claude/hooks/git-guard.js --explain '<command>' [--agent <type>] [--cwd <dir>] [--dialect
+// bash|powershell] (ADR 0039 item 7): the hook's decision for that command, as the named agent (the
+// main session without --agent) in that directory (the current one without --cwd), under the policy
+// the hook would load. Prints { decision: "allow" } or { decision: "deny", rule, test, ..., reason },
+// with passed: the pass lines' fields when a test accepted part of the line; exits 0 either way. It
+// runs only the read-only git (and gh) the rules run, never the command, and writes no log line.
+function explainCli(args) {
+  const usage = (why) => { process.stderr.write(`git-guard: ${why}\n${DENIALS_USAGE}`); process.exit(2); };
+  const command = args[1];
+  if (typeof command !== 'string') usage('--explain needs a command');
+  let agent = null;
+  let cwd = process.cwd();
+  let dialect = 'bash';
+  for (let i = 2; i < args.length; i++) {
+    const v = args[i + 1];
+    if (args[i] === '--agent' && v !== undefined) agent = v === '' ? null : v;
+    else if (args[i] === '--cwd' && v !== undefined) cwd = path.resolve(v);
+    else if (args[i] === '--dialect' && (v === 'bash' || v === 'powershell')) dialect = v;
+    else if (args[i] === '--dialect') usage('--dialect takes bash or powershell');
+    else if (args[i] === '--agent' || args[i] === '--cwd') usage(`${args[i]} needs a value`);
+    else usage(`unknown argument ${args[i]}`);
+    i++;
+  }
+  const passes = [];
+  let verdict;
+  try { verdict = decide(command, dialect, agent, cwd, load(), passes); } catch (e) {
+    process.stderr.write(`git-guard --explain: internal error (${e && e.message ? e.message : String(e)}); the hook would block this command.\n`);
+    process.exit(1);
+  }
+  const out = verdict ? Object.assign({ decision: 'deny' }, verdict.log, { reason: verdict.reason }) : { decision: 'allow' };
+  delete out.hash;
+  if (!verdict && passes.length) out.passed = passes;
+  process.stdout.write(`${JSON.stringify(out, null, 2)}\n`);
 }
 
 if (process.argv.length > 2) {
   // With an argument the script is a CLI and reads no stdin; its failures are its own, not the hook's.
   process.removeListener('uncaughtException', fail);
-  try { denialsCli(process.argv.slice(2)); } catch (e) {
-    process.stderr.write(`git-guard --denials: ${e && e.message ? e.message : String(e)}\n`);
+  const args = process.argv.slice(2);
+  const which = args[0] === '--explain' ? '--explain' : '--denials';
+  try { if (which === '--explain') explainCli(args); else denialsCli(args); } catch (e) {
+    process.stderr.write(`git-guard ${which}: ${e && e.message ? e.message : String(e)}\n`);
     process.exit(1);
   }
   process.exit(0);
@@ -1590,7 +1660,7 @@ process.stdin.setEncoding('utf8');
 process.stdin.on('data', (c) => (raw += c));
 process.stdin.on('end', () => {
   let verdict;
-  let entry;
+  const lines = [];
   try {
     const input = JSON.parse(raw);
     const command = input && input.tool_input && input.tool_input.command;
@@ -1598,8 +1668,12 @@ process.stdin.on('end', () => {
     const agent = typeof input.agent_type === 'string' && input.agent_type !== '' ? input.agent_type : null;
     const cwd = typeof input.cwd === 'string' && input.cwd ? input.cwd : process.cwd();
     const dialect = input.tool_name === 'PowerShell' ? 'powershell' : 'bash';
-    verdict = decide(command, dialect, agent, cwd, load());
-    if (verdict) entry = Object.assign({ t: new Date().toISOString(), hook: 'git-guard' }, verdict.log, { caller: agent || 'main', dialect });
+    const id = (v) => (typeof v === 'string' && v !== '' ? v : undefined);
+    const meta = { caller: agent || 'main', dialect, session: id(input.session_id), toolUseId: id(input.tool_use_id) };
+    const passes = [];
+    verdict = decide(command, dialect, agent, cwd, load(), passes);
+    if (verdict) lines.push(logEntry(verdict.log, 'refused', meta));
+    else for (const p of passes) lines.push(logEntry(Object.assign({}, p, { hash: lineHash(command) }), 'passed', meta));
   } catch (e) {
     fail(e);
   }
@@ -1607,8 +1681,8 @@ process.stdin.on('end', () => {
     process.stdout.write(JSON.stringify({
       hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: verdict.reason },
     }));
-    // The log never changes the decision: a failed write is dropped.
-    try { appendDenial(entry); } catch (_) { /* dropped */ }
   }
+  // The log never changes the decision: a failed write is dropped.
+  for (const entry of lines) { try { appendLine(entry); } catch (_) { /* dropped */ } }
   process.exit(0);
 });
