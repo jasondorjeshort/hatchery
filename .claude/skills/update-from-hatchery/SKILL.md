@@ -172,13 +172,17 @@ Run every printed command in the Bash tool, never PowerShell: its pipe re-encode
    .claude/hooks/policy.js` prints `"refusals"` under `git` (the hooks in place know the key; an
    older or departing guard rejects it and denies every git command, so until it prints, write
    nothing and report it). The main session asks the question of the `decant` skill's step "The
-   guard's level" once, in those words, and writes the answer; a subagent running this update asks
-   nothing and writes nothing, and puts `git.refusals: not set` in its report for the coordinator
-   to ask. No answer leaves the key unset, which reads as balanced. The key rides in step 11's
-   commit. Where no step-11 commit follows (the merged path of step 2, step 3 stopping because the
-   base line already is `<sha>`, or the coordinator writing it after a subagent reported
-   `git.refusals: not set`), it gets a commit of its own from the `runner`, subject `Set
-   git.refusals to <level>`, once the hooks that know the key are in place.
+   guard's level" once, in those words, and writes the answer and the role keys of that step's
+   table. Here the project's role keys are its own: any of the three it already sets is shown to
+   the owner beside the row's and kept unless the owner says otherwise. A subagent running this
+   update asks nothing and writes nothing, and puts `git.refusals: not set` in its report for the
+   coordinator to ask. No answer leaves the key and the role keys as they were, so the project
+   keeps the role keys, or `policy.js`'s defaults, it had. The key and the role keys ride in step
+   11's commit. Where no step-11 commit follows (the merged path of step 2, step 3 stopping because
+   the base line already is `<sha>`, or the coordinator writing it after a subagent reported
+   `git.refusals: not set`), they get a commit of their own from the `runner`, subject `Set
+   git.refusals to <level>` (`Set git.refusals to <level> and its role keys` where role keys are
+   written), once the hooks that know the key are in place.
 10. Checks, each must pass or be reported verbatim: `node --version`;
    `node .claude/hooks/usage-gate.js < /dev/null` exits 0; the two lines of pusher check 7 print no
    `FAIL`: `--cap-check` over the docs and

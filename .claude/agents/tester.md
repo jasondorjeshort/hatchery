@@ -24,4 +24,4 @@ Rules:
   blocking and serious finding in the response file, one line each, `<id> fixed` or
   `<id> declined: <reason>`; a finding that needs scope the brief does not give is declined with
   that reason.
-- Do not commit or push.
+- Commit only when the brief says to, under the policy's `git.commit.subagents`; otherwise leave a clean, described working tree for the `runner`. Amend only as the runner does: an unpushed commit, checked first with `git log --oneline @{u}..HEAD`. Never push.

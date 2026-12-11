@@ -26,9 +26,9 @@ Everything below runs in a private clone of the project, on its default branch, 
    .claude/skills .claude/hooks .claude/agreement .claude/statusline.js .claude/package.json
    .claude/rules/docs.md docs/hatchery` (`.claude/package.json` keeps the scripts
    CommonJS when the project's root `package.json` says `"type": "module"`; without it every hook
-   crashes). Then `.claude/hooks/policy.json` becomes the project's: who commits and pushes,
-   deletable branches, usage thresholds, `usage.pool` (`null` unless this machine has the
-   switcher), and `update.exclude` (step 8 writes it on a licence decline) (ADR 0006;
+   crashes). Then `.claude/hooks/policy.json` becomes the project's (who commits, integrates and
+   pushes is step 11's): deletable branches, usage thresholds, `usage.pool` (`null` unless this
+   machine has the switcher), and `update.exclude` (step 8 writes it on a licence decline) (ADR 0006;
    `.claude/hooks/policy.examples/` has two worked ones). Ask the user
    where the project's existing rules do not say; `node .claude/hooks/policy.js` must print it.
    Identity (ADR 0018, ADR 0020): ask the owner, in these words, "Which name and email go on this
@@ -105,8 +105,8 @@ Everything below runs in a private clone of the project, on its default branch, 
     to "Decisions so far".
 11. The guard's level (ADR 0039, its contract section 10), after step 3 brought the hooks and wrote
     the policy: the `decant` skill's step "The guard's level", from the main session, its question
-    in those words.
-    No answer leaves `git.refusals` unset.
+    in those words, and the level's row of role keys written outright, as there: they came with the
+    base's copy. No answer leaves `git.refusals` unset and writes no role keys.
 12. Verify: `git status --short` lists only the paths above; `grep -rn "^<<<<<<<\|^>>>>>>>" .` empty;
     `node .claude/hooks/policy.js --claude-check` prints no `FAIL`; stage the handoff first, since the commit step takes it anyway (`git add docs/HANDOFF.md` and,
     where it exists, `git add docs/handoff/`), so an untracked stream file is checked too; then the

@@ -1476,6 +1476,60 @@ for (const [n, command, agent, cwd, want] of GP) {
   for (const [id, command, agent, cwd, policy, policyName, expect, extra] of GI) guardCase(id, { command, agent, cwd, policy, policyName }, expect, extra);
 }
 
+// Role keys by level (ADR 0039 P3; 0039-outcomes-contract.md sections 2(a) and 10). Rule 4 has no code
+// path that reads git.refusals: the level acts here only through the role keys setup writes, so each
+// policy below carries those keys and not the level, but GK54 and GK55, which pin that the level is
+// not read. The main session stays exempt (GK80 to GK82).
+// Rule 4's code already reads "any", so the allow/deny cases are guards that pass before P3's build;
+// GK50 and GK51 pin the integration advice (2a: it names git.integrate).
+// [id, command, agent, cwd, policy, policyName, expect, extra]
+{
+  const roleKeys = (commit, integrate, push) => ({ git: { commit: { subagents: commit, protectedBranches: [] }, integrate: { subagents: integrate, protectedBranches: null }, push: { subagents: push } } });
+  const LV_POLICY = {
+    strict: scratchPolicy('role-strict', roleKeys(['runner'], null, ['pusher'])),
+    balanced: scratchPolicy('role-balanced', roleKeys('any', ['runner'], ['pusher'])),
+    broad: scratchPolicy('role-broad', roleKeys('any', 'any', ['pusher'])),
+  };
+  // want per level, in the order: coder commit, runner commit, coder merge, runner merge, coder push, pusher push.
+  const WANT = {
+    strict:   [4, 'allow', 4, 'allow', 3, 'allow'],
+    balanced: ['allow', 'allow', 4, 'allow', 3, 'allow'],
+    broad:    ['allow', 'allow', 'allow', 'allow', 3, 'allow'],
+  };
+  const ACTS = [
+    ['coder commit', 'git commit -m x', 'coder', repoTask],
+    ['runner commit', 'git commit -m x', 'runner', repoTask],
+    ['coder merge', 'git merge origin/main', 'coder', repoTask],
+    ['runner merge', 'git merge origin/main', 'runner', repoTask],
+    ['coder push', 'git push', 'coder', repoMain],
+    ['pusher push', 'git push', 'pusher', repoMain],
+  ];
+  const reasonHas = (want) => (d) => d.reason.includes(want) || `reason should contain ${JSON.stringify(want)}`;
+  let k = 0;
+  for (const lv of ['strict', 'balanced', 'broad']) {
+    ACTS.forEach(([what, command, agent, cwd], i) => {
+      k += 1;
+      guardCase(`GK${String(k).padStart(2, '0')}`, { command, agent, cwd, policy: LV_POLICY[lv], policyName: `${lv} role keys, ${what}` }, WANT[lv][i]);
+    });
+  }
+  // Integration advice: names git.integrate once integrate.subagents is set apart (balanced), and not at strict,
+  // where the key is null and the integration takes commit's value.
+  guardCase('GK50', { command: 'git merge origin/main', agent: 'coder', cwd: repoTask, policy: LV_POLICY.balanced, policyName: 'balanced role keys, advice' }, 4, reasonHas('git.integrate'));
+  guardCase('GK51', { command: 'git rebase origin/main', agent: 'coder', cwd: repoTask, policy: LV_POLICY.balanced, policyName: 'balanced role keys, advice' }, 4, reasonHas('git.integrate'));
+  // git.integrate.subagents null takes commit's value (strict row): a coder is denied, with the commit list in the advice.
+  guardCase('GK52', { command: 'git merge origin/main', agent: 'coder', cwd: repoTask, policy: LV_POLICY.strict, policyName: 'strict role keys, null integrate' }, 4,
+    reasonHas('(commit, merge, pull, cherry-pick, revert, am, rebase, replay) are: runner.'));
+  guardCase('GK53', { command: 'git rebase origin/main', agent: 'runner', cwd: repoTask, policy: LV_POLICY.strict, policyName: 'strict role keys, null integrate' }, 'allow');
+  // Rule 4 reads no level: git.refusals beside role keys of another row changes nothing (the role keys decide).
+  const levelBeside = (level, commit) => scratchPolicy(`role-${level}-beside-${commit === 'any' ? 'any' : 'runner'}`, { git: { refusals: level, commit: { subagents: commit, protectedBranches: [] } } });
+  guardCase('GK54', { command: 'git commit -m x', agent: 'coder', cwd: repoTask, policy: levelBeside('strict', 'any'), policyName: 'git.refusals strict, commit any' }, 'allow');
+  guardCase('GK55', { command: 'git commit -m x', agent: 'coder', cwd: repoTask, policy: levelBeside('broad', ['runner']), policyName: 'git.refusals broad, commit runner' }, 4);
+  // The main session is exempt at every level.
+  for (const [n, lv] of [['80', 'strict'], ['81', 'balanced'], ['82', 'broad']]) {
+    guardCase(`GK${n}`, { command: 'git merge origin/main', agent: null, cwd: repoTask, policy: LV_POLICY[lv], policyName: `${lv} role keys, main session` }, 'allow');
+  }
+}
+
 // ---------- the privacy scan: rule 20, the CLI, the pre-push hook (group PV; ADR 0018) ----------
 // Sample values are built from pieces so no line of this file matches the scan that reads it when
 // it is pushed. Each case: a scratch repository with a bare origin and one pushed base commit, then

@@ -61,7 +61,7 @@ and its three blocks is `docs/ideas/README.md`; read it first.
    300-line guideline. Do not rewrite the idea above it. A block written on a file that carries `New:` lines
    takes them in and removes them, a first block included.
 7. Commit each file alone, through whoever the policy lets commit (`.claude/hooks/policy.json`;
-   in the base that is the `runner`, via the `commit` skill), with a one-line subject naming the
+   the `runner` unless the `commit` skill's brief names another), with a one-line subject naming the
    idea and the block written; the body carries the reason a Question is the owner's. Do not push.
 8. The brainstorm offer (`brainstorm` skill), once the blocks are committed: one prompted offer per
    session. Whoever ran steps 3 to 7 lists up to nine candidates the reading suggested, one line and

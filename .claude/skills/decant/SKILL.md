@@ -64,10 +64,10 @@ ideas, findings and reference. Everything below runs in the new project's clone.
    ```
 5. `.claude/hooks/policy.json`: the project's choices for the hooks, never edits to the scripts
    (ADR 0006): usage thresholds (`usage.hold`, `usage.deny`, per meter under `usage.fiveHour` and
-   `usage.sevenDay`), who commits and pushes (`git.commit.subagents`, `git.push.subagents`,
-   `git.push.mainSession`), and cap exemptions (`edit.capExempt`). Thresholds and overage are the
-   owner's money: ask, do not guess. `usage.pool` is `null` unless this machine has the account
-   switcher (ADR 0011). `.claude/hooks/policy.examples/` has worked ones; copy the closest and
+   `usage.sevenDay`), whether the main session pushes (`git.push.mainSession`; step 9 writes which
+   subagents commit, integrate and push, over whatever this step copied), and cap exemptions
+   (`edit.capExempt`). Thresholds and overage are the owner's money: ask, do not guess.
+   `usage.pool` is `null` unless this machine has the account switcher (ADR 0011). `.claude/hooks/policy.examples/` has worked ones; copy the closest and
    edit. `node .claude/hooks/policy.js` must print the effective policy, not an error.
    Identity (ADR 0018, ADR 0020): ask, in these words, "Which name and email go on this project's
    commits?" The answer is the owner's real git identity unless the owner names another (a
@@ -130,7 +130,7 @@ ideas, findings and reference. Everything below runs in the new project's clone.
    First `node .claude/hooks/policy.js` must print `"refusals"` under `git`: the hooks in place
    know the key (an older guard rejects it and denies every git command); if it does not, write
    nothing and report it. The main session asks the owner once with AskUserQuestion, header
-   `git-guard`, in exactly these words:
+   `Safety`, in exactly these words:
 
    ```
    Question: How should git-guard weigh convenience against safety in this project?
@@ -147,7 +147,17 @@ ideas, findings and reference. Everything below runs in the new project's clone.
 
    Write the answer as `git.refusals` in `.claude/hooks/policy.json`: `"balanced"`, `"broad"` or
    `"strict"`. No answer, or one that is none of the three, leaves the key unset, which reads as
-   balanced. `node .claude/hooks/policy.js` then prints the level.
+   balanced, and writes no role keys (the policy keeps those it started from: the base's copy
+   holds the balanced row). An answer also writes the level's row outright, the rest of each block
+   kept, since this policy's role keys came with the copy and are not yet the project's own:
+
+   | Level | `git.commit.subagents` | `git.integrate.subagents` | `git.push.subagents` |
+   |---|---|---|---|
+   | strict | `["runner"]` | `null` (takes commit's) | `["pusher"]` |
+   | balanced | `"any"` | `["runner"]` | `["pusher"]` |
+   | broad | `"any"` | `"any"` | `["pusher"]` |
+
+   `node .claude/hooks/policy.js` then prints the level and the role keys.
 10. Verify: `git status --short` shows only the intended edits; `node .claude/hooks/policy.js
     --claude-check` prints no `FAIL` (every section imported once, every import resolving; a
     `CLAUDE.md` in step 4's shape is under the 40 and 190 guidelines, so a `WARN` there is

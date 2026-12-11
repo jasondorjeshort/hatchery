@@ -1,7 +1,10 @@
 ## Git
 
-- Branch: the `Branch:` line of `CLAUDE.md`. Commit small and often, as work lands. Below HOLD the `runner` commits from a
-  brief (`commit` skill); `coder` and `tester` leave a clean, described working tree for it.
+- Branch: the `Branch:` line of `CLAUDE.md`. Commit small and often, as work lands. Below HOLD commits are made from a
+  brief (`commit` skill), by the `runner` unless the brief names another agent the policy lets
+  commit; an agent whose brief has no commit leaves a clean, described working tree for the commit.
+  A writer's own commit is the one the review reads, review fixes are amended into it, and no push
+  is briefed while an unpushed commit is unreviewed.
   Wrap-up commits (`docs/HANDOFF.md`, WIP) are made by the main session at any usage level.
 - Amend only to fold a review fix, a forgotten file or a message fix into the unpushed commit it
   belongs to. Never amend a pushed commit.
@@ -10,9 +13,10 @@
   when the user asked for the push in so many words. Never force-push. A push that is blocked
   anyway goes back to the user to run `git push` themselves; never route around the block.
 - The `git-guard` hook denies destructive git for everyone, agents included, in Bash and
-  PowerShell alike. Which agents may commit and push is policy in `.claude/hooks/policy.json`
-  (the base: `git commit` only from the `runner`, `git push` only from the `pusher`, the main
-  session exempt from both); a project with its own branch or push model edits the policy file,
+  PowerShell alike. Which agents may commit, integrate and push is policy in
+  `.claude/hooks/policy.json`: the role keys setup writes for the level (`git.refusals`; the
+  balanced row has any agent commit, only the `runner` integrate and only the `pusher` push; the
+  main session is exempt); a project with its own branch or push model edits the policy file,
   never the hook. The denied list and each hook's fail mode: ADR 0006 and the hook specs.
 - Every push is scanned commit by commit for personal data and runs on a line of its own (ADR 0018).
 - `privacy.allow`, `privacy.identities`, the never list and the user allow list are the owner's:

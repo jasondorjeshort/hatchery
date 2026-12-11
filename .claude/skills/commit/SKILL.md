@@ -5,15 +5,21 @@ description: Produce the brief that gets work committed by the runner, or pushed
 
 # Commit
 
-Normal work is committed by the `runner` from a brief the coordinator writes; the coordinator does
-not stage or commit itself below 50% usage. Wrap-up commits (the handoff, WIP)
+Normal work is committed by the `runner` from a brief the coordinator writes. Where the policy's
+role keys let other agents commit (`git.commit.subagents`; setup writes `"any"` for the balanced
+level, and unset it is `["runner"]`), the brief may name the agent that did the work instead, with
+the same files, message and trailer. A writer's own commit is what the reviewer reads (`git show
+<sha>`), and its review fixes are amended into it. The coordinator does not stage or commit itself
+below 50% usage. Wrap-up commits (the handoff, WIP)
 at HOLD or STOP are made by the main session, because the usage gate blocks subagent launches
 but not Bash (a session-meter HOLD is then waited out, not stopped at: `.claude/skills/handoff/hold.md`).
 
-## Commit via the runner
+## Commit via the runner, or by the writer
 
 1. `git status --short`. Every listed file must be explained by a report you have (coder, tester,
    architect, your own edits). A file nobody described is a stop: find out what it is first.
+   When the writer commits, its brief carries steps 2 and 3, and this step is the coordinator's
+   check of the writer's report: its before and after status, and `git show --stat <sha>`.
 2. Group into commits by purpose; small and often. One commit per logical change, not per agent.
    A handoff edit made while the session goes on rides in the next commit that carries work; list
    it with that work's files. Only a wrap-up handoff, with nothing to ride with, is its own commit.
@@ -52,7 +58,7 @@ but not Bash (a session-meter HOLD is then waited out, not stopped at: `.claude/
    when the session's harness asks for one, its value one `claude.ai` link and nothing more on the
    line. A session link anywhere else, and any email or name in the subject or body, is denied by
    the scan (ADR 0018, ADR 0020).
-4. Launch the `runner` with that brief. Check its report: the after-status should not list the
+4. Launch the `runner` (or the writer) with that brief. Check its report: the after-status should not list the
    staged files, and nothing unexpected should be staged.
 5. Amend only when necessary (fix a message, fold a forgotten file into the commit it belongs to)
    and only when `git log --oneline @{u}..HEAD` shows the commit is unpushed; say "amend" in the
@@ -71,11 +77,14 @@ message (apostrophes break them here).
 
 The `pusher` pushes, or the main session when the user asked for the push in so many words, or
 the user. Launch a fresh `pusher` for every push; never resume an earlier one to retry. When the
-pusher stops on behind or diverged (check 3), the committing agent under the policy (the `runner`
-in the base) runs `git pull --rebase origin <branch>`; a conflict on the handoff is resolved by
+pusher stops on behind or diverged (check 3), an agent the policy lets integrate (`git.integrate`;
+the `runner` in the strict and balanced rows setup writes) runs `git pull --rebase origin <branch>`; a conflict on the handoff is resolved by
 rewriting the file with the `handoff` skill (a conflict in the generated map's lines: take either
 side, run `node .claude/hooks/handoff-map.js`), any other goes back to whoever wrote the hunk; then
 a fresh pusher. Note the stop in the handoff's Now: it may mean a parallel session; the switch is ADR 0015's, on the day one opens.
+
+No push is briefed while `git log --oneline @{u}..HEAD` lists a commit the review has not read; a
+writer's own commit counts the same as the runner's.
 
 A skill's name is not a request to push: "push to downstream" names the `push-to-downstream`
 skill, which runs no `git push`.

@@ -1,7 +1,8 @@
 {
   "$comment": "Project policy for the hooks in this directory. Schema, defaults and fail modes: docs/hatchery/decisions/0006-hook-policy-file.md. Check with: node .claude/hooks/policy.js",
   "git": {
-    "commit": { "subagents": ["runner"], "protectedBranches": [] },
+    "commit": { "subagents": "any", "protectedBranches": [] },
+    "integrate": { "subagents": ["runner"], "protectedBranches": null },
     "push": { "subagents": ["pusher"], "branches": ["*"], "mainSession": true, "forceWithLease": [] },
     "branchDelete": { "branches": [], "requireMergedPr": false },
     "hooksPath": ".claude/hooks/git"

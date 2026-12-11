@@ -380,7 +380,8 @@ Every pass from P3 on reads the level (P2), and its cases cover all three levels
     first;
   - an added `privacy.allow` entry with no applied verdict is an `allow` hit.
 - Levels:
-  - with no key, every case gets its balanced verdict;
+  - with no key, every case gets its balanced verdict, except rule 4's: those follow the role keys,
+    never the level, and unset role keys take `policy.js`'s defaults (the coordinator, 2026-12-11, P3);
   - at strict, every "now allowed" case above is refused as before;
   - at broad, `--allow` writes a `word` fingerprint and a paired identity line;
   - an unknown level value is a malformed policy.
@@ -414,6 +415,7 @@ otherwise.
 | broad | `"any"` | `"any"` | `["pusher"]` |
 
 **The question.** It is what a person sees at setup; the owner approved this text on 2026-12-11.
+The `AskUserQuestion` header is `Safety` (the owner, 2026-12-11).
 
 ```
 Question: How should git-guard weigh convenience against safety in this project?

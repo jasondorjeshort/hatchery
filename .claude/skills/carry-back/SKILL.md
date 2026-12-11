@@ -21,7 +21,7 @@ never PowerShell (its pipe re-encodes a patch). Write every sha literally in `gi
 ## Send (in the project)
 
 The coder runs steps 1 to 3 and 5; the agent the project's `git.commit.subagents` allows runs 4
-and 7 (the `runner` under the base policy, since guard rule 4 denies a coder `git commit`); the
+and 7 (any agent under the base's balanced policy, only the `runner` at strict); the
 pusher runs step 6.
 
 1. `git fetch hatchery`; `git rev-parse hatchery/main` prints `<B>`. Every later command names it.
