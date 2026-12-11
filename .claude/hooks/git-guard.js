@@ -495,14 +495,20 @@ function privacyFor(scan, g, policy) {
   };
 }
 
-// What the scan finds in what this push sends: { hits, from } or { error }; from is the pushed
-// repository's policy file when the scan ran under that file's privacy section alone (privacyFor),
-// else null. scan is the required module.
-function privacyCheck(scan, inv, policy) {
+// The push's scan context and the pushed repository's section and level: { g, pr } or { error }.
+function pushedPolicy(scan, inv, policy) {
   const g = gitContext(inv);
   if (g.error) return g;
   const pr = privacyFor(scan, g, policy);
-  if (pr.error) return pr;
+  return pr.error ? pr : { g, pr };
+}
+// What the scan finds in what this push sends: { hits, from } or { error }; from is the pushed
+// repository's policy file when the scan ran under that file's privacy section alone (privacyFor),
+// else null. scan is the required module; known, when given, is pushedPolicy's answer for this inv.
+function privacyCheck(scan, inv, policy, known) {
+  const k = known || pushedPolicy(scan, inv, policy);
+  if (k.error) return k;
+  const { g, pr } = k;
   const p = {
     words: positionals(inv.args), repo: inv.values['--repo'], del: has(inv.args, '--delete', '-d'),
     all: has(inv.args, '--all', '--branches'), tags: has(inv.args, '--tags'), followTags: has(inv.args, '--follow-tags'),
@@ -551,10 +557,30 @@ const READ_ONLY = new Set(['status', 'log', 'show', 'diff', 'diff-tree', 'rev-pa
   'ls-tree', 'cat-file', 'describe', 'merge-base', 'for-each-ref', 'show-ref', 'name-rev', 'blame', 'shortlog',
   'count-objects', 'version', 'var']);
 const RUNS_OR_WRITES = ['--output', '--ext-diff', '--upload-pack', '--exec'];
+// Test 2(b) of ADR 0039 (sibling, section 2): fetch options that write a local branch or the branch's
+// upstream, run a program, or fetch submodules. One that is, abbreviates or extends one of these
+// keeps the refusal (--recurse-submodules-default included).
+// --stdin reads refspecs the line does not show.
+const FETCH_WRITES = ['--update-head-ok', '--refmap', '--upload-pack', '--recurse-submodules', '--set-upstream', '--stdin'];
+// Part 1 of test 2(b), the fetch's own words. True when its words alone can make a fetch write more
+// than refs/remotes/*, tags and FETCH_HEAD, or run a program: an argument holding ":" (a refspec a:b
+// or +a:b, a URL), -u alone or in any short word (normalize splits -pu and -up into flags; a word it
+// keeps whole, such as -o=u, is read as it stands), or a FETCH_WRITES option in any abbreviation.
+// What a fetch with no refspec writes is its repository's (fetchRepoWrites, part 2).
+function fetchWrites(inv) {
+  if (inv.args.some((a) => a.includes(':'))) return true;
+  if (inv.args.some((a) => /^-[^-]/.test(a) && a.includes('u'))) return true;
+  return inv.args.some((a) => {
+    const nm = a.split('=')[0];
+    return nm.length > 2 && nm.startsWith('--') && FETCH_WRITES.some((f) => f.startsWith(nm) || nm.startsWith(f));
+  });
+}
 // null when the invocation is read-only, else why not: 'arguments', 'subcommand' or 'option'.
-function notReadOnly(inv) {
+// fetchOk: test 2(b) runs, so a fetch that fetchWrites clears is read-only too (balanced and broad).
+function notReadOnly(inv, fetchOk) {
   if (inv.sub === SUBST || inv.opaque) return 'arguments';
-  if (!READ_ONLY.has(inv.sub)) return 'subcommand';
+  const fetch = Boolean(fetchOk) && inv.sub === 'fetch';
+  if (!READ_ONLY.has(inv.sub) && !fetch) return 'subcommand';
   // Its output goes to a file (> .git/refs/heads/main) or into a command that runs text (| sh).
   if (inv.writes) return 'option';
   if (inv.globals.some(([o]) => ['-c', '--config-env', '--exec-path'].includes(o))) return 'option';
@@ -564,7 +590,127 @@ function notReadOnly(inv) {
   // ls-remote runs a program when told to (-u, alone, bundled or glued) or when its address names a
   // transport helper (ext::).
   if (inv.sub === 'ls-remote' && (has(inv.args, '-u') || inv.args.some((a) => a.includes('::')))) return 'option';
+  // A fetch that can write a local ref or run a program is not read-only, as without the test.
+  if (fetch && fetchWrites(inv)) return 'subcommand';
   return null;
+}
+// Parts 2 and 3 of test 2(b) (ADR 0039; contract, section 2(b)). Each git they run is read-only and
+// has a timeout; a failure, a timeout or an answer they do not expect fails the part, and the line is
+// then refused as without the test.
+const PROBE_TIMEOUT = 20000;
+// One read-only git in the context g ({ dir, pre, env }, as gitContext builds it): { status, out },
+// status null on a timeout or a spawn failure.
+function gitProbe(g, args) {
+  const r = spawnSync('git', ['-C', g.dir, ...g.pre, ...args],
+    { encoding: 'utf8', timeout: PROBE_TIMEOUT, windowsHide: true, env: g.env, maxBuffer: 16 * 1024 * 1024 });
+  return { status: r.error ? null : r.status, out: r.stdout || '' };
+}
+// A git config read (--get, the value git uses: the last one set): { set: false } when unset (exit 1,
+// no output), { set: true, value }, or null when git fails otherwise.
+function configGet(g, args) {
+  const r = gitProbe(g, ['config', ...args]);
+  if (r.status === 1 && r.out === '') return { set: false };
+  return r.status === 0 ? { set: true, value: r.out.replace(/\r?\n$/, '') } : null;
+}
+// Part 2, the fetch's repository: true when it maps no fetch outside refs/remotes/ and refs/tags/,
+// read in the fetch's resolved directory with its own --git-dir and --work-tree (gitContext). Every
+// remote is read, whichever the fetch names. Fails (true) outside a repository, on an entry in the
+// common dir's branches/ or remotes/ (git's older remote files, which git config does not show;
+// absent or empty passes), on a remote.*.fetch value that is neither negative (^) nor, less one
+// leading +, mapped to refs/remotes/ or refs/tags/ (an unqualified destination is refs/heads/), and
+// on any git failure or unreadable directory.
+function fetchRepoWrites(inv) {
+  const g = gitContext(inv);
+  if (g.error) return true;
+  const cd = gitProbe(g, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
+  const common = cd.status === 0 ? cd.out.trim() : '';
+  if (common === '') return true;
+  for (const d of ['branches', 'remotes']) {
+    let entries;
+    try { entries = fs.readdirSync(path.join(common, d)); } catch (e) {
+      if (e.code === 'ENOENT') continue;
+      return true;
+    }
+    if (entries.length > 0) return true;
+  }
+  const r = gitProbe(g, ['config', '--null', '--get-regexp', '^remote\\..*\\.fetch$']);
+  if (r.status === 1 && r.out === '') return false;
+  if (r.status !== 0) return true;
+  // Each entry ends in NUL and holds the key, a newline and the value (no newline: a key with no value).
+  const entries = r.out.split('\0');
+  if (entries.pop() !== '') return true;
+  return !entries.every((e) => {
+    const nl = e.indexOf('\n');
+    if (nl < 0) return false;
+    const v = e.slice(nl + 1);
+    if (v.startsWith('^')) return true;
+    const s = v.startsWith('+') ? v.slice(1) : v;
+    if (!s.includes(':')) return false;
+    const dst = s.slice(s.indexOf(':') + 1);
+    return dst.startsWith('refs/remotes/') || dst.startsWith('refs/tags/');
+  });
+}
+// The long option a word is or abbreviates, among list (git takes any unambiguous prefix).
+const abbreviates = (a, list) => { const nm = a.split('=')[0]; return nm.length > 2 && nm.startsWith('--') && list.some((f) => f.startsWith(nm)); };
+// Part 3, the push: true when every ref it sends is HEAD or a local branch the line names, and it
+// sends no tag. g is the push's scan context (pushedPolicy); scan the required privacy-scan module
+// (its pushRemote picks a bare push's remote). Reads only config and rev-parse, never the network
+// (pushSources asks the remote under push.default matching, which this refuses first).
+function pushSendsBranches(scan, inv, g) {
+  if (inv.sub !== 'push') return false; // send-pack reads its arguments otherwise: not read here
+  // The words after the options; after -- every word is one (normalize keeps -- and what follows).
+  const words = [];
+  let rest = false;
+  for (const a of inv.args) {
+    if (rest) { words.push(a); continue; }
+    if (a === '--') { rest = true; continue; }
+    if (!a.startsWith('-')) { words.push(a); continue; }
+    if (abbreviates(a, SENDS_MORE)) return false;
+    // --recurse-submodules takes the next word as its value when it has no =, which moves the repository.
+    if (abbreviates(a, ['--recurse-submodules']) && !a.includes('=')) return false;
+  }
+  if (words.some((w) => w.includes(SUBST))) return false;
+  const ft = configGet(g, ['--type=bool', '--get', 'push.followTags']);
+  if (!ft || (ft.set && ft.value !== 'false')) return false;
+  const specs = words.slice(1);
+  if (specs.length === 0) {
+    // No refspec: its one source is HEAD, when nothing in config makes it more.
+    let remote;
+    try { remote = scan.pushRemote(g, words, inv.values['--repo']); } catch (_) { return false; }
+    if (remote !== null) {
+      const push = configGet(g, ['--get', `remote.${remote}.push`]);
+      if (!push || push.set) return false;
+      const mirror = configGet(g, ['--type=bool', '--get', `remote.${remote}.mirror`]);
+      if (!mirror || (mirror.set && mirror.value !== 'false')) return false;
+    }
+    const def = configGet(g, ['--get', 'push.default']);
+    return Boolean(def) && (!def.set || ['simple', 'current', 'upstream'].includes(def.value.toLowerCase()));
+  }
+  for (const w of specs) {
+    if (w === 'tag') return false; // tag <name>
+    const spec = w.startsWith('+') ? w.slice(1) : w;
+    if (spec === ':') return false; // matching
+    const at = spec.indexOf(':');
+    const src = at < 0 ? spec : spec.slice(0, at);
+    if (src.includes('*') || src.startsWith('-')) return false;
+    if (src === '') { if (at < 0) return false; continue; } // :old deletes and sends nothing
+    // --verify: without it a work-tree path prints as written.
+    const r = gitProbe(g, ['rev-parse', '--verify', '--symbolic-full-name', src]);
+    if (r.status !== 0) return false;
+    const lines = r.out.replace(/\r?\n$/, '').split(/\r?\n/);
+    if (lines.length !== 1 || !(lines[0] === 'HEAD' || lines[0].startsWith('refs/heads/'))) return false;
+  }
+  return true;
+}
+// Parts 2 and 3 for a push whose company test 2(b) changes: every fetch part 1 accepted has a clean
+// repository, and the push sends only branches. g: the push's scan context.
+function fetchTestHolds(scan, push, g, ctx) {
+  for (const f of ctx.acceptedFetches(push)) {
+    const k = JSON.stringify([f.dir, f.globals, f.leadEnv || {}, f.shellEnv || {}]);
+    if (!ctx.fetchRepos.has(k)) ctx.fetchRepos.set(k, fetchRepoWrites(f));
+    if (ctx.fetchRepos.get(k)) return false;
+  }
+  return pushSendsBranches(scan, push, g);
 }
 // One git word in one command is one command, however many ways its options read.
 const wordKey = (i) => `${i.seq}\0${i.at === undefined ? i.sub : i.at}`;
@@ -661,16 +807,44 @@ const RULES = [
       if (!isPush(inv.sub) || inv.opaque) return false;
       // The shared line: refused only when something else on it can change what the push sends.
       // A push that sends no commit is not put to the test (rule 2 still decides who deletes).
-      const c = sendsNothing(inv) ? null : ctx.company(inv);
+      let c = sendsNothing(inv) ? null : ctx.company(inv);
+      // Test 2(b) of ADR 0039: runs only when the company refuses and reading fetch as read-only
+      // changes that answer. The pushed repository's level decides (privacyFor, as for the scan's
+      // section); strict runs no test, and a level that cannot be read keeps the refusal. Part 1 is
+      // the loose reading (notReadOnly); parts 2 and 3 run after the level is read. Any part failing
+      // leaves the company as the strict reading sees it, so the refusal and its log line are the
+      // ones the line gets without the test, and the scan does not run.
+      let known;
+      let fetchPassed = false;
+      if (c) {
+        const loose = ctx.company(inv, true);
+        if (!loose || loose.at !== c.at) {
+          let holds = false;
+          try {
+            const scan = require('./privacy-scan');
+            known = pushedPolicy(scan, inv, ctx.policy);
+            if (known.error) known = undefined; // the level cannot be read: the refusal stands
+            else if (known.pr.refusals !== 'strict') holds = fetchTestHolds(scan, inv, known.g, ctx);
+          } catch (_) { known = undefined; holds = false; }
+          if (holds) { c = loose; fetchPassed = !loose; }
+        }
+      }
       if (c) return { advice: sharedLine(c), log: Object.assign({ test: 'shared', why: c.why }, c.sub ? { sub: c.sub } : {}) };
       let s;
       try {
-        s = privacyCheck(require('./privacy-scan'), inv, ctx.policy);
+        s = privacyCheck(require('./privacy-scan'), inv, ctx.policy, known);
       } catch (e) {
         return { prefix: SCAN_ERROR, advice: scanFailed(`the scan failed: ${String(e && e.message ? e.message : e).split('\n')[0]}`), log: { test: 'error' } };
       }
       if (s.error) return { prefix: SCAN_ERROR, advice: scanFailed(`cannot ${s.error}`), log: { test: 'error' } };
-      if (s.hits.length === 0) return false;
+      if (s.hits.length === 0) {
+        // The push is allowed by this rule. Rule 20 never runs in the hypothetical readings
+        // (asIfRefusal and heldCommandRefusal skip it), and the hook writes ctx.passes only when the
+        // whole line is allowed, so this pass line is the real invocation's. Keyed by the push's
+        // word, so a push read in both dialects (held text) writes one line.
+        if (fetchPassed) notePass(ctx, 20, 'fetch-readonly', 'fetch', wordKey(inv));
+        return false;
+      }
       const n = s.hits.length;
       const shown = s.hits.slice(0, 3).map((h) => `${h.where} (${h.class}: ${h.match})`).join('; ');
       const classes = {};
@@ -1414,10 +1588,18 @@ const lineHash = (t) => require('crypto').createHash('sha256').update(t).digest(
 // Tests 2(b) to 2(f) of ADR 0039 (sibling, section 2) accept a command by a fact and record it here:
 // notePass(ctx, rule, test, sub) adds a pass line's own fields to ctx.passes, which the hook appends
 // to the log with outcome "passed" when the line is allowed (none is written for a refused line, and
-// --explain writes none). No test calls it yet; each pass from P4 on adds its caller.
+// --explain writes none). Callers: rule 20, test 2(b) (fetch-readonly). An unknown test name throws,
+// which blocks the command (exit 2). key, when given, names what passed (a push's wordKey): a second
+// note of the same rule, test and key adds nothing.
 const PASS_TESTS = new Set(['fetch-readonly', 'hook-active', 'clean-tree', 'reachable', 'config-read', 'config-file']);
-function notePass(ctx, rule, test, sub) {
+function notePass(ctx, rule, test, sub, key) {
   if (!PASS_TESTS.has(test)) throw new Error(`unknown pass test ${test}`);
+  if (key !== undefined) {
+    const k = `${rule}\0${test}\0${key}`;
+    ctx.passKeys = ctx.passKeys || new Set();
+    if (ctx.passKeys.has(k)) return;
+    ctx.passKeys.add(k);
+  }
   const p = { rule, test };
   if (sub !== undefined && sub !== SUBST) p.sub = GIT_SUBCOMMANDS.has(sub) ? sub : 'other';
   if (ctx.passes) ctx.passes.push(p);
@@ -1475,18 +1657,22 @@ function decide(command, dialect, agent, cwd, loaded, passes) {
     });
   }
   // Rule 20's company for a push: the first other git word any reading of which is not read-only, or
-  // a command word that is an expansion rule 20 counts. Order on the line is not read.
-  const company = (push) => {
-    for (const x of items) {
+  // a command word that is an expansion rule 20 counts. Order on the line is not read. fetchOk: read
+  // with test 2(b) (notReadOnly). at: the item's place, so two readings can be told apart.
+  const company = (push, fetchOk) => {
+    for (const [at, x] of items.entries()) {
       if (x.inv) {
         if (wordKey(x.inv) === wordKey(push)) continue;
-        const why = x.inv.cw ? 'expansion' : notReadOnly(x.inv);
-        if (why) return { text: x.inv.text, why, sub: why === 'subcommand' ? x.inv.sub : undefined };
-      } else if (x.counted || (x.asIf && x.count)) return { text: x.text, why: 'expansion' };
+        const why = x.inv.cw ? 'expansion' : notReadOnly(x.inv, fetchOk);
+        if (why) return { text: x.inv.text, why, sub: why === 'subcommand' ? x.inv.sub : undefined, at };
+      } else if (x.counted || (x.asIf && x.count)) return { text: x.text, why: 'expansion', at };
     }
     return null;
   };
-  const ctx = { agent, policy: loaded.policy, envConfig, company, passes };
+  // The fetches test 2(b)'s part 1 accepts beside push: other git words read-only only with the test.
+  const acceptedFetches = (push) => items.filter((x) => x.inv && !x.inv.cw && x.inv.sub === 'fetch' && wordKey(x.inv) !== wordKey(push) &&
+    notReadOnly(x.inv, true) === null && notReadOnly(x.inv) !== null).map((x) => x.inv);
+  const ctx = { agent, policy: loaded.policy, envConfig, company, acceptedFetches, fetchRepos: new Map(), passes };
   // Test (d), the as-if reading (asIfRefusal).
   const invs = [];
   for (const x of items) {
@@ -1650,7 +1836,13 @@ function explainCli(args) {
   process.stdout.write(`${JSON.stringify(out, null, 2)}\n`);
 }
 
-if (process.argv.length > 2) {
+// Required as a module (the harness's unknown-name case for notePass), it exports notePass and runs
+// neither the hook nor a CLI, but its top level has installed the uncaughtException handler (fail):
+// the requiring process then exits 2 with the internal-error line on any uncaught exception, which
+// that case relies on. Run as the hook or a CLI, require.main is this module.
+if (require.main !== module) {
+  module.exports = { notePass };
+} else if (process.argv.length > 2) {
   // With an argument the script is a CLI and reads no stdin; its failures are its own, not the hook's.
   process.removeListener('uncaughtException', fail);
   const args = process.argv.slice(2);
@@ -1660,36 +1852,41 @@ if (process.argv.length > 2) {
     process.exit(1);
   }
   process.exit(0);
+} else {
+  hookMain();
 }
 
-let raw = '';
-process.stdin.setEncoding('utf8');
-process.stdin.on('data', (c) => (raw += c));
-process.stdin.on('end', () => {
-  let verdict;
-  const lines = [];
-  try {
-    const input = JSON.parse(raw);
-    const command = input && input.tool_input && input.tool_input.command;
-    if (typeof command !== 'string') process.exit(0);
-    const agent = typeof input.agent_type === 'string' && input.agent_type !== '' ? input.agent_type : null;
-    const cwd = typeof input.cwd === 'string' && input.cwd ? input.cwd : process.cwd();
-    const dialect = input.tool_name === 'PowerShell' ? 'powershell' : 'bash';
-    const id = (v) => (typeof v === 'string' && v !== '' ? v : undefined);
-    const meta = { caller: agent || 'main', dialect, session: id(input.session_id), toolUseId: id(input.tool_use_id) };
-    const passes = [];
-    verdict = decide(command, dialect, agent, cwd, load(), passes);
-    if (verdict) lines.push(logEntry(verdict.log, 'refused', meta));
-    else for (const p of passes) lines.push(logEntry(Object.assign({}, p, { hash: lineHash(command) }), 'passed', meta));
-  } catch (e) {
-    fail(e);
-  }
-  if (verdict) {
-    process.stdout.write(JSON.stringify({
-      hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: verdict.reason },
-    }));
-  }
-  // The log never changes the decision: a failed write is dropped.
-  for (const entry of lines) { try { appendLine(entry); } catch (_) { /* dropped */ } }
-  process.exit(0);
-});
+// The hook: reads the payload on stdin, writes the decision, then the log lines.
+function hookMain() {
+  let raw = '';
+  process.stdin.setEncoding('utf8');
+  process.stdin.on('data', (c) => (raw += c));
+  process.stdin.on('end', () => {
+    let verdict;
+    const lines = [];
+    try {
+      const input = JSON.parse(raw);
+      const command = input && input.tool_input && input.tool_input.command;
+      if (typeof command !== 'string') process.exit(0);
+      const agent = typeof input.agent_type === 'string' && input.agent_type !== '' ? input.agent_type : null;
+      const cwd = typeof input.cwd === 'string' && input.cwd ? input.cwd : process.cwd();
+      const dialect = input.tool_name === 'PowerShell' ? 'powershell' : 'bash';
+      const id = (v) => (typeof v === 'string' && v !== '' ? v : undefined);
+      const meta = { caller: agent || 'main', dialect, session: id(input.session_id), toolUseId: id(input.tool_use_id) };
+      const passes = [];
+      verdict = decide(command, dialect, agent, cwd, load(), passes);
+      if (verdict) lines.push(logEntry(verdict.log, 'refused', meta));
+      else for (const p of passes) lines.push(logEntry(Object.assign({}, p, { hash: lineHash(command) }), 'passed', meta));
+    } catch (e) {
+      fail(e);
+    }
+    if (verdict) {
+      process.stdout.write(JSON.stringify({
+        hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: verdict.reason },
+      }));
+    }
+    // The log never changes the decision: a failed write is dropped.
+    for (const entry of lines) { try { appendLine(entry); } catch (_) { /* dropped */ } }
+    process.exit(0);
+  });
+}

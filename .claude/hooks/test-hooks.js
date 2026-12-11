@@ -824,7 +824,7 @@ const GV = [
   ['GV115', 'shared', 'bash', 'git diff --output=x.txt && git push origin main'],
   ['GV116', 'shared', 'bash', 'git diff --ext-diff && git push origin main'],
   ['GV117', 'shared', 'bash', 'git --exec-path=/x status && git push origin main'],
-  ['GV118', 'shared', 'bash', 'git fetch origin && git push origin main'],
+  ['GV118', 'shared', 'bash', 'git fetch origin a:b && git push origin main'], // a plain fetch passes at balanced (ADR 0039 2(b), group GO)
   ['GV119', 'shared', 'bash', 'git add -A && git push origin main'],
   ['GV120', 'shared', 'bash', 'git tag v1 && git push origin main'],
   ['GV121', 'shared', 'bash', 'git stash list && git push origin main'],
@@ -1137,7 +1137,7 @@ const GV = [
     ['GW07', 'git rebase -x "$CMD" main', 'Bash', 19, cw('git hands this text to a shell')],
     ['GW13', "$SHELL -c 'git push --force origin main'", 'Bash', 19, cw('read as a shell, its own text would be refused (force push)')],
     ['GW14', "$SHELL -c 'git push origin main'", 'Bash', 19, cw('read as a shell, its own text would be refused (a push the scan cannot read through it)')],
-    ['GW08', 'git fetch origin && git push origin main', 'Bash', 20, (d) => d.reason.includes('The push shares its line with `git fetch origin`, which can change what the push sends (fetch is not a read-only command); the scan reads only commits that exist when it runs. Run the push on a line of its own.') || 'shared-line sentence for a subcommand'],
+    ['GW08', 'git fetch origin a:b && git push origin main', 'Bash', 20, (d) => d.reason.includes('The push shares its line with `git fetch origin a:b`, which can change what the push sends (fetch is not a read-only command); the scan reads only commits that exist when it runs. Run the push on a line of its own.') || 'shared-line sentence for a subcommand'],
     ['GW09', 'git diff --ext-diff && git push origin main', 'Bash', 20, (d) => d.reason.includes('(an option or variable on it can run a program or write a file)') || 'shared-line sentence for an option'],
     ['GW10', 'git log $RANGE && git push origin main', 'Bash', 20, (d) => d.reason.includes('(its arguments cannot be seen)') || 'shared-line sentence for unseen arguments'],
     ['GW11', 'eval $X; git push origin main', 'Bash', 20, (d) => d.reason.includes('shares its line with `eval $X`, which can change what the push sends (its command word is an expansion)') || 'shared-line sentence for an expansion'],
@@ -1181,7 +1181,8 @@ const GV = [
     guardRun('G=git; $G push -f', { HOOK_DENY_LOG: f });
     guardRun('& (gcm git) status', { HOOK_DENY_LOG: f }, 'PowerShell');
     guardRun('git status; $X reset --hard', { HOOK_DENY_LOG: f });
-    guardRun('git fetch origin && git push origin main', { HOOK_DENY_LOG: f });
+    // A fetch with a refspec: test 2(b) of ADR 0039 does not accept it at the default level (balanced).
+    guardRun('git fetch origin a:b && git push origin main', { HOOK_DENY_LOG: f });
     guardRun('git reset --hard', { HOOK_DENY_LOG: f });
     guardRun("$SHELL -c 'git push --force origin main'", { HOOK_DENY_LOG: f });
     const l = readLog(f) || [];
@@ -1528,6 +1529,507 @@ for (const [n, command, agent, cwd, want] of GP) {
   for (const [n, lv] of [['80', 'strict'], ['81', 'balanced'], ['82', 'broad']]) {
     guardCase(`GK${n}`, { command: 'git merge origin/main', agent: null, cwd: repoTask, policy: LV_POLICY[lv], policyName: `${lv} role keys, main session` }, 'allow');
   }
+}
+
+// Rule 20, test 2(b): a fetch is read-only company for a push (ADR 0039 P4; 0039-outcomes-contract.md
+// sections 1, 2(b), 7, 8). Group GO is the guard's group for the whole build (the contract, section 8).
+// At balanced and broad a fetch with no ":" argument and none of --update-head-ok, -u, --refmap,
+// --upload-pack, --recurse-submodules (in any abbreviation) shares a line with a push; at strict no fact
+// test runs, so it is refused as today. Cases that hold before the build are guards, marked (guard).
+{
+  const withLevel = (lv) => scratchPolicy(`fetch-${lv}`, Object.assign({}, HATCHERY_POLICY,
+    { git: Object.assign({}, HATCHERY_POLICY.git, { refusals: lv }) }));
+  const LV = { strict: withLevel('strict'), balanced: withLevel('balanced'), broad: withLevel('broad') };
+  const isSharedAny = (d) => d.reason.includes('The push shares its line with') || `a shared-line refusal; got ${JSON.stringify(d.reason)}`;
+  const isShared = (d) => d.reason.includes('The push shares its line with `git fetch') || `a shared-line refusal naming the fetch; got ${JSON.stringify(d.reason)}`;
+  let n = 0;
+  const id = () => `GO${String(++n).padStart(2, '0')}`;
+  // The push alone is allowed at every level (guard: the cases below fail on the fetch, not on the scan).
+  for (const lv of ['strict', 'balanced', 'broad']) guardCase(id(), { command: 'git push origin main', policy: LV[lv], policyName: lv }, 'allow');
+  // Allowed at balanced and broad, refused (rule 20, shared line) at strict.
+  const PASSING = [
+    'git fetch && git push',
+    'git fetch origin main && git push',
+    'git fetch --prune origin && git push origin main',
+    'git fetch --all --tags && git push',
+    'git fetch origin; git push origin main',
+    'git push origin main && git fetch origin', // order on the line is not read
+    'git fetch -p origin && git push',
+    'git fetch --depth=1 origin main && git push',
+    'git fetch --no-tags -q origin && git push',
+    'git fetch --dry-run origin && git push',
+    'git fetch origin 2>&1 && git push', // an fd redirect writes no file
+    'git fetch origin\ngit push origin main',
+  ];
+  for (const command of PASSING) {
+    guardCase(id(), { command, policy: LV.strict, policyName: 'strict' }, 20, isShared); // guard: strict refuses as today
+    guardCase(id(), { command, policy: LV.balanced, policyName: 'balanced' }, 'allow');
+    guardCase(id(), { command, policy: LV.broad, policyName: 'broad' }, 'allow');
+  }
+  // The same company read as PowerShell.
+  guardCase(id(), { command: 'git fetch origin; git push origin main', tool: 'PowerShell', policy: LV.strict, policyName: 'strict' }, 20, isShared);
+  guardCase(id(), { command: 'git fetch origin; git push origin main', tool: 'PowerShell', policy: LV.balanced, policyName: 'balanced' }, 'allow');
+  guardCase(id(), { command: 'git fetch origin; git push origin main', tool: 'PowerShell', policy: LV.broad, policyName: 'broad' }, 'allow');
+  // Fetch is read-only company only for the fetch: any other company on the line keeps the refusal (2(c) is P10).
+  const OTHER_COMPANY = [
+    'git fetch origin && git add . && git push',
+    'git fetch origin && git push && git commit -m x',
+    'git fetch origin && git pull && git push',
+    'git fetch origin && git fetch origin a:b && git push', // one passing fetch does not cover a refused one
+  ];
+  for (const command of OTHER_COMPANY) {
+    for (const lv of ['strict', 'balanced', 'broad']) guardCase(id(), { command, policy: LV[lv], policyName: lv }, 20, isSharedAny);
+  }
+  // Refused at every level: an argument holding ":", a fetch option that runs a program or writes a
+  // ref (any abbreviation, "=value" or separate value), or a fetch that fails the list's own tests.
+  // All refused today by the subcommand test, so these are guards against the build opening too much.
+  const ALWAYS = [
+    'git fetch origin a:b && git push',
+    'git fetch origin +a:b && git push',
+    'git fetch https://example.com/x.git && git push',
+    'git fetch https://example.com/x.git main && git push',
+    'git fetch origin refs/heads/*:refs/remotes/o/* && git push',
+    'git fetch --update-head-ok origin && git push',
+    'git fetch --upd origin && git push',
+    'git fetch -u origin && git push',
+    'git fetch --refmap= origin main && git push',
+    'git fetch --refmap=x origin main && git push',
+    'git fetch --refm x origin main && git push',
+    'git fetch --upload-pack=x origin && git push',
+    'git fetch --upload-pack x origin && git push',
+    'git fetch --upload origin && git push',
+    'git fetch --recurse-submodules origin && git push',
+    'git fetch --recurse-submodules=yes origin && git push',
+    'git fetch --recurse origin && git push',
+    'git fetch origin > out.txt && git push',
+    'git fetch origin | sh && git push',
+    'git fetch $R && git push',
+    'git -c core.sshCommand=x fetch origin && git push',
+    'git --config-env=core.sshCommand=E fetch origin && git push',
+    'GIT_SSH_COMMAND=x git fetch origin && git push',
+    'GIT_DIR=x git fetch origin && git push',
+    'export GIT_SSH_COMMAND=x; git fetch origin && git push',
+    // Any argument holding ":" (the contract's test is on the argument, not on its meaning).
+    'git fetch origin main: && git push',
+    'git fetch origin refs/tags/*:refs/tags/* && git push',
+    'git fetch --filter=tree:0 origin && git push',
+    'git fetch git@example.com:x/y.git && git push',
+    'git fetch ssh://example.com/x.git && git push',
+    'git fetch ext::sh && git push',
+    // More abbreviations and bundled forms of the refused options.
+    'git fetch --update origin && git push',
+    'git fetch --update-head origin && git push',
+    'git fetch --up origin && git push',
+    'git fetch --upload-p=x origin && git push',
+    'git fetch --recurse-s origin && git push',
+    'git fetch --recurse-submodules=on-demand origin && git push',
+    'git fetch origin && git fetch -u origin && git push', // each fetch on the line is judged
+  ];
+  for (const lv of ['strict', 'balanced', 'broad']) {
+    for (const command of ALWAYS) guardCase(id(), { command, policy: LV[lv], policyName: lv }, 20);
+  }
+  // The log and --explain. A guard run with its own log file; the policy is the balanced level.
+  const logDirO = path.join(scratch, 'fetch-log');
+  fs.mkdirSync(logDirO, { recursive: true });
+  const runLogged = (command, level, file, tool) => {
+    const input = { hook_event_name: 'PreToolUse', tool_name: tool || 'Bash', cwd: repoMain, tool_input: { command }, session_id: 'sess-go', tool_use_id: 'toolu_go' };
+    return run('git-guard', JSON.stringify(input), envWith({ HOOK_POLICY_FILE: LV[level], HOME: guardHome, USERPROFILE: guardHome, HOOK_DENY_LOG: file }));
+  };
+  const readLines = (f) => { try { return fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch (_) { return []; } };
+  const goCase = (name, label, check) => { if (selected(name)) { const p = check(); report(name, label, p === true, p); } };
+  const logCaseId = () => `GO${String(++n).padStart(2, '0')}`;
+  for (const lv of ['balanced', 'broad']) {
+    const name = logCaseId();
+    goCase(name, `${lv}: an allowed fetch-and-push line writes exactly one log line, outcome passed, test fetch-readonly, rule 20`, () => {
+      const f = path.join(logDirO, `pass-${lv}.jsonl`);
+      fs.rmSync(f, { force: true });
+      const r = runLogged('git fetch origin && git push origin main', lv, f);
+      const l = readLines(f);
+      return (r.code === 0 && r.stdout === '' && l.length === 1 && l[0].outcome === 'passed' && l[0].test === 'fetch-readonly' && l[0].rule === 20 &&
+        l[0].caller === 'main' && l[0].dialect === 'bash' && ['fetch', 'push'].includes(l[0].sub) && /^[0-9a-f]{16}$/.test(l[0].hash) &&
+        l[0].session === 'sess-go' && l[0].toolUseId === 'toolu_go') || `exit ${r.code}, stdout ${r.stdout}, log ${JSON.stringify(l)}`;
+    });
+  }
+  goCase(logCaseId(), 'PowerShell: an allowed fetch-and-push line writes one pass line with dialect powershell', () => {
+    const f = path.join(logDirO, 'pass-ps.jsonl');
+    fs.rmSync(f, { force: true });
+    const r = runLogged('git fetch origin; git push origin main', 'balanced', f, 'PowerShell');
+    const l = readLines(f);
+    return (r.code === 0 && r.stdout === '' && l.length === 1 && l[0].outcome === 'passed' && l[0].test === 'fetch-readonly' && l[0].dialect === 'powershell') || `exit ${r.code}, log ${JSON.stringify(l)}`;
+  });
+  // A pass line is for the test that accepted part of a push's company: the test runs only when rule 20 would
+  // otherwise refuse, so a fetch with no push on the line writes none.
+  for (const command of ['git fetch origin', 'git fetch origin && git status', 'git fetch origin a:b']) {
+    goCase(logCaseId(), `${JSON.stringify(command)} (no push) writes no log line at balanced`, () => {
+      const f = path.join(logDirO, 'no-push.jsonl');
+      fs.rmSync(f, { force: true });
+      const r = runLogged(command, 'balanced', f);
+      const l = readLines(f);
+      return (r.code === 0 && r.stdout === '' && l.length === 0) || `exit ${r.code}, stdout ${r.stdout}, log ${JSON.stringify(l)}`;
+    });
+  }
+  // Pass lines belong to the real invocation's final decision. asIfRefusal and heldCommandRefusal run rules on
+  // the same ctx for an expansion in command position and for shell text held in an argument; a pass noted
+  // from a reading of those would be a spurious line. This allowed line holds both beside one real
+  // fetch-and-push and must log exactly one pass line, for that push.
+  for (const lv of ['balanced', 'broad']) {
+    goCase(logCaseId(), `${lv}: an allowed line with held shell text and a read-only git beside the fetch-and-push writes exactly one pass line`, () => {
+      const f = path.join(logDirO, `spurious-${lv}.jsonl`);
+      fs.rmSync(f, { force: true });
+      const r = runLogged("bash -c 'git log -1'; git status; git fetch origin && git push origin main", lv, f);
+      const l = readLines(f);
+      return (r.code === 0 && r.stdout === '' && l.length === 1 && l[0].outcome === 'passed' && l[0].test === 'fetch-readonly') || `exit ${r.code}, stdout ${r.stdout}, log ${JSON.stringify(l)}`;
+    });
+  }
+  // A fetch behind an expansion in command position is read as-if by test (d), which never runs rule 20; that
+  // reading must not log a pass of its own: the line is either refused (one refused line) or allowed with
+  // pass lines only.
+  goCase(logCaseId(), 'a fetch behind an expansion ($G fetch) beside a push logs one refused line, or only pass lines (at most one)', () => {
+    const f = path.join(logDirO, 'asif-fetch.jsonl');
+    fs.rmSync(f, { force: true });
+    const r = runLogged('G=git; $G fetch origin && git push origin main', 'balanced', f);
+    const l = readLines(f);
+    const denied = r.stdout !== '';
+    return (r.code === 0 && l.length <= 1 && (denied ? l.length === 1 && l[0].outcome === 'refused' : l.every((e) => e.outcome === 'passed'))) || `exit ${r.code}, stdout ${r.stdout}, log ${JSON.stringify(l)}`;
+  });
+  // An unknown test name given to notePass is the guard's own failure: exit 2, command blocked. This is the
+  // end-to-end form through the real call site: a scratch copy of the hooks directory whose PASS_TESTS lacks
+  // fetch-readonly, so the fetch test's own notePass call names an unknown test. (The module-export form,
+  // calling notePass directly, is the last case of this group.)
+  goCase(logCaseId(), 'the fetch test naming a test notePass does not know blocks the line (exit 2, internal error on stderr)', () => {
+    // The copy sits at <repo>/.claude/hooks of a scratch repository: the guard compares the pushed repository
+    // with the one its own directory is in, and cannot tell them apart outside a repository.
+    const top = path.join(scratch, 'fetch-unknown-test');
+    const dir = path.join(top, '.claude', 'hooks');
+    fs.rmSync(top, { recursive: true, force: true });
+    fs.mkdirSync(dir, { recursive: true });
+    fs.cpSync(HOOKS, dir, { recursive: true });
+    spawnSync('git', ['-C', top, 'init', '-q']);
+    const gp = path.join(dir, 'git-guard.js');
+    const src = fs.readFileSync(gp, 'utf8');
+    const edited = src.replace("new Set(['fetch-readonly', ", 'new Set([');
+    if (edited === src) return 'scratch copy: PASS_TESTS no longer starts with fetch-readonly; update this case';
+    fs.writeFileSync(gp, edited);
+    const input = { hook_event_name: 'PreToolUse', tool_name: 'Bash', cwd: repoMain, tool_input: { command: 'git fetch origin && git push origin main' } };
+    const f = path.join(logDirO, 'unknown-test.jsonl');
+    fs.rmSync(f, { force: true });
+    const r = run('git-guard', JSON.stringify(input), envWith({ HOOK_POLICY_FILE: LV.balanced, HOME: guardHome, USERPROFILE: guardHome, HOOK_DENY_LOG: f }), dir);
+    return (r.code === 2 && r.stdout === '' && r.stderr.startsWith('git-guard: internal error (') && r.stderr.includes('unknown pass test')) || `exit ${r.code}, stdout ${r.stdout}, stderr ${r.stderr}`;
+  });
+  // --explain on a fetch alone reports no pass.
+  goCase(logCaseId(), '--explain on a fetch with no push allows with no passed field', () => {
+    const r = spawnSync(NODE, [path.join(HOOKS, 'git-guard.js'), '--explain', 'git fetch origin', '--cwd', repoMain], { encoding: 'utf8', timeout: 30000, input: 'not read',
+      env: envWith({ HOOK_POLICY_FILE: LV.balanced, HOME: guardHome, USERPROFILE: guardHome }) });
+    let j = null;
+    try { j = JSON.parse(r.stdout || ''); } catch (_) { j = null; }
+    return (r.status === 0 && j && j.decision === 'allow' && !j.passed) || `exit ${r.status}: ${r.stdout} ${r.stderr}`;
+  });
+  goCase(logCaseId(), 'a line refused by another rule (a force push) after the fetch writes one refused line and no pass line', () => {
+    const f = path.join(logDirO, 'other-rule.jsonl');
+    fs.rmSync(f, { force: true });
+    const r = runLogged('git fetch origin && git push --force origin main', 'balanced', f);
+    const l = readLines(f);
+    return (r.code === 0 && l.length === 1 && l[0].outcome === 'refused' && l[0].rule === 1) || `exit ${r.code}, log ${JSON.stringify(l)}`;
+  });
+  goCase(logCaseId(), 'a line the scan refuses after the fetch passed (a remote it cannot ask) writes no pass line', () => {
+    const f = path.join(logDirO, 'scan-error.jsonl');
+    fs.rmSync(f, { force: true });
+    const r = runLogged('git fetch origin && git push nosuch main', 'balanced', f);
+    const l = readLines(f);
+    return (r.code === 0 && l.length === 1 && l[0].outcome === 'refused' && l[0].rule === 20 && l[0].test === 'error' && !l.some((e) => e.outcome === 'passed')) || `exit ${r.code}, log ${JSON.stringify(l)}`;
+  });
+  goCase(logCaseId(), 'strict: a refused fetch-and-push line writes no pass line', () => {
+    const f = path.join(logDirO, 'strict.jsonl');
+    fs.rmSync(f, { force: true });
+    const r = runLogged('git fetch origin && git push origin main', 'strict', f);
+    const l = readLines(f);
+    return (r.code === 0 && l.length === 1 && l[0].outcome === 'refused' && l[0].test === 'shared') || `exit ${r.code}, log ${JSON.stringify(l)}`;
+  });
+  goCase(logCaseId(), '--explain on an allowed fetch-and-push line at balanced reports passed with test fetch-readonly and writes no log line', () => {
+    const f = path.join(logDirO, 'explain.jsonl');
+    fs.rmSync(f, { force: true });
+    const r = spawnSync(NODE, [path.join(HOOKS, 'git-guard.js'), '--explain', 'git fetch origin && git push origin main', '--cwd', repoMain], { encoding: 'utf8', timeout: 30000, input: 'not read',
+      env: envWith({ HOOK_POLICY_FILE: LV.balanced, HOME: guardHome, USERPROFILE: guardHome, HOOK_DENY_LOG: f }) });
+    let j = null;
+    try { j = JSON.parse(r.stdout || ''); } catch (_) { j = null; }
+    const p = j && Array.isArray(j.passed) ? j.passed : [];
+    return (r.status === 0 && j && j.decision === 'allow' && p.length === 1 && p[0].test === 'fetch-readonly' && p[0].rule === 20 && !fs.existsSync(f)) || `exit ${r.status}: ${r.stdout} ${r.stderr}`;
+  });
+  goCase(logCaseId(), '--explain on the same line at strict reports a deny, rule 20, test shared', () => {
+    const r = spawnSync(NODE, [path.join(HOOKS, 'git-guard.js'), '--explain', 'git fetch origin && git push origin main', '--cwd', repoMain], { encoding: 'utf8', timeout: 30000, input: 'not read',
+      env: envWith({ HOOK_POLICY_FILE: LV.strict, HOME: guardHome, USERPROFILE: guardHome }) });
+    let j = null;
+    try { j = JSON.parse(r.stdout || ''); } catch (_) { j = null; }
+    return (r.status === 0 && j && j.decision === 'deny' && j.rule === 20 && j.test === 'shared' && !j.passed) || `exit ${r.status}: ${r.stdout} ${r.stderr}`;
+  });
+  // -u bundled or glued with another short option counts as -u: refused at every level (coordinator's
+  // decision, P4). Appended here so the numbers above stay put.
+  for (const command of ['git fetch -pu origin && git push', 'git fetch -up origin && git push']) {
+    for (const lv of ['strict', 'balanced', 'broad']) guardCase(id(), { command, policy: LV[lv], policyName: lv }, 20, isShared);
+  }
+  // ---- Test 2(b), amended 2026-12-11: the required cases of 0039-outcomes-contract.md section 9 ----
+  // The fixture is a clone with remotes origin (the push's target) and other, each fetched once; local branches
+  // main (checked out) and side; a tag v1; outgoing commits the scan passes. A config or file variant is applied
+  // for its cases and then undone, so no variant leaks into another. The guard only reads the command line and
+  // the repository; nothing on a tested line runs.
+  // "Refused": refused at every level as a shared line (rule 20, test shared); isSharedAny fails on the scan's own
+  // error refusal, so a refusal that is a scan error does not count. "Allowed": allowed at balanced and broad
+  // with exactly one fetch-readonly pass line, and refused as a shared line at strict.
+  if (!opt.only || opt.only.startsWith('GO') || 'GO'.startsWith(opt.only)) {
+    const fxCommit = (dir, msg) => git(dir, 'commit', '-q', '--allow-empty', '-m', msg);
+    const mkFix = (name) => {
+      const base = path.join(scratch, `go-${name}`);
+      const fx = { dir: `${base}-work`, up: `${base}-up.git`, other: `${base}-other.git` };
+      fs.mkdirSync(fx.dir, { recursive: true });
+      git(scratch, 'init', '-q', '--bare', fx.up);
+      git(scratch, 'init', '-q', '--bare', fx.other);
+      git(fx.dir, 'init', '-q');
+      git(fx.dir, 'checkout', '-q', '-b', 'main');
+      fxCommit(fx.dir, 'base');
+      git(fx.dir, 'remote', 'add', 'origin', fx.up);
+      git(fx.dir, 'remote', 'add', 'other', fx.other);
+      git(fx.dir, 'push', '-q', 'origin', 'main');
+      git(fx.dir, 'push', '-q', 'other', 'main');
+      git(fx.dir, 'fetch', '-q', 'origin');
+      git(fx.dir, 'fetch', '-q', 'other');
+      git(fx.dir, 'branch', 'side');
+      git(fx.dir, 'tag', 'v1');
+      fxCommit(fx.dir, 'outgoing on main');
+      git(fx.dir, 'checkout', '-q', 'side');
+      fxCommit(fx.dir, 'outgoing on side');
+      git(fx.dir, 'checkout', '-q', 'main');
+      return fx;
+    };
+    const fix = mkFix('main');
+    const sha = (spawnSync('git', ['-C', fix.dir, 'rev-parse', 'main'], { encoding: 'utf8' }).stdout || '').trim();
+    const cfgPath = path.join(fix.dir, '.git', 'config');
+    const cfg0 = fs.readFileSync(cfgPath, 'utf8');
+    const cfg = (...a) => git(fix.dir, 'config', ...a);
+    const BASE_REFS = new Set(['refs/heads/main', 'refs/heads/side', 'refs/tags/v1']);
+    // Undo a variant: the config text, the older remote files, a policy file, a detached HEAD, extra refs.
+    const restoreFix = () => {
+      fs.writeFileSync(cfgPath, cfg0);
+      for (const d of ['branches', 'remotes']) fs.rmSync(path.join(fix.dir, '.git', d), { recursive: true, force: true });
+      fs.rmSync(path.join(fix.dir, '.claude'), { recursive: true, force: true });
+      spawnSync('git', ['-C', fix.dir, 'checkout', '-q', 'main'], { encoding: 'utf8' });
+      const refs = (spawnSync('git', ['-C', fix.dir, 'for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/tags'], { encoding: 'utf8' }).stdout || '').split('\n').filter(Boolean);
+      for (const ref of refs) if (!BASE_REFS.has(ref)) spawnSync('git', ['-C', fix.dir, 'update-ref', '--no-deref', '-d', ref], { encoding: 'utf8' });
+    };
+    const variant = (setup, body) => { try { setup(); body(); } finally { restoreFix(); } };
+    const show = (c) => JSON.stringify(c.split(fwd(scratch)).join('<scratch>'));
+    const runIn = (command, policy, cwd, file, tool) => {
+      const input = { hook_event_name: 'PreToolUse', tool_name: tool || 'Bash', cwd, tool_input: { command }, session_id: 'sess-go', tool_use_id: 'toolu_go' };
+      return run('git-guard', JSON.stringify(input), envWith({ HOOK_POLICY_FILE: policy, GIT_GUARD_MERGED: 'task/T1', HOME: guardHome, USERPROFILE: guardHome, HOOK_DENY_LOG: file }));
+    };
+    const ALL = ['strict', 'balanced', 'broad'];
+    const refused = (command, tag, o) => {
+      const x = o || {};
+      for (const lv of ALL) {
+        const policy = x.guard ? x.guard[lv] || LV[lv] : LV[lv];
+        guardCase(id(), { command, cwd: x.cwd || fix.dir, tool: x.tool, policy, policyName: `${lv}, ${tag}` }, 20, isSharedAny);
+      }
+    };
+    const passOne = (command, o) => {
+      const name = id();
+      goCase(name, `${show(command)}${o.tool === 'PowerShell' ? ' ps' : ''} (${o.tag}) -> allow, exactly one fetch-readonly pass line`, () => {
+        const f = path.join(logDirO, `${name}.jsonl`);
+        fs.rmSync(f, { force: true });
+        const r = runIn(command, o.policy, o.cwd, f, o.tool);
+        const l = readLines(f);
+        return (r.code === 0 && r.stdout === '' && l.length === 1 && l[0].outcome === 'passed' && l[0].test === 'fetch-readonly' && l[0].rule === 20) ||
+          `exit ${r.code}, stdout ${r.stdout}, log ${JSON.stringify(l)}`;
+      });
+    };
+    const allowed = (command, tag, o) => {
+      const x = o || {};
+      const cwd = x.cwd || fix.dir;
+      for (const lv of ['balanced', 'broad']) passOne(command, { policy: LV[lv], cwd, tool: x.tool, tag: `${lv}, ${tag}` });
+      guardCase(id(), { command, cwd, tool: x.tool, policy: LV.strict, policyName: `strict, ${tag}` }, 20, x.anyRefusal ? undefined : isSharedAny);
+    };
+
+    // Part 1, the fetch's own words.
+    const P1 = [
+      ['git fetch --stdin other <<< main:side && git push origin side', 'part 1, --stdin from a here-string'],
+      ['echo main:side | git fetch --stdin other && git push origin side', 'part 1, --stdin from a pipe'],
+      ['git fetch --std origin < specs.txt && git push origin main', 'part 1, --std abbreviates --stdin'],
+      ['git fetch --stdin origin && git push origin main', 'part 1, --stdin'],
+      ['git fetch --stdi origin && git push origin main', 'part 1, --stdi abbreviates --stdin'],
+      ['git fetch --set-upstream origin main && git push', 'part 1, --set-upstream'],
+      ['git fetch --set-up origin main && git push', 'part 1, --set-up abbreviates --set-upstream'],
+      ['git fetch --recurse-submodules-default=yes origin && git push origin main', 'part 1, an option extending --recurse-submodules'],
+      ['git fetch -ouser origin && git push origin main', 'part 1, -ouser holds u'],
+      ['git fetch -o=u origin && git push origin main', 'part 1, -o=u holds u'],
+      ['git fetch $R && git push origin main', 'part 1, an opaque fetch'],
+    ];
+    for (const [command, tag] of P1) refused(command, tag);
+    refused("'main:main' | git fetch --stdin origin; git push origin main", 'part 1, --stdin from a pipe', { tool: 'PowerShell' });
+
+    // Part 2, the fetch's repository.
+    variant(() => { cfg('--add', 'remote.other.fetch', '+refs/heads/*:refs/heads/o-*'); git(fix.dir, 'branch', 'o-main'); }, () => {
+      const tag = 'part 2, remote.other.fetch writes refs/heads/o-*';
+      refused('git fetch other && git push origin o-main', tag);
+      refused('git fetch origin && git push origin main', `${tag}; the fetch names the other remote (every remote counts)`);
+      refused('git fetch other && git push origin main', tag);
+    });
+    variant(() => cfg('--replace-all', 'remote.other.fetch', '+refs/*:refs/*'), () => {
+      refused('git fetch other && git push origin main', 'part 2, remote.other.fetch is +refs/*:refs/*');
+    });
+    variant(() => cfg('--add', 'remote.other.fetch', 'refs/heads/main:side'), () => {
+      refused('git fetch other && git push origin main', 'part 2, remote.other.fetch has an unqualified destination (main:side reads as refs/heads/side)');
+    });
+    variant(() => cfg('--add', 'remote.other.fetch', 'refs/heads/main'), () => {
+      refused('git fetch other && git push origin main', 'part 2, remote.other.fetch has no ":"');
+    });
+    variant(() => cfg('--add', 'remote.other.fetch', ''), () => {
+      refused('git fetch other && git push origin main', 'part 2, remote.other.fetch is empty');
+    });
+    variant(() => cfg('--add', 'remote.other.fetch', '+refs/heads/*:refs/heads/*'), () => {
+      refused('git fetch other && git push origin main', 'part 2, remote.other.fetch writes refs/heads/*');
+    });
+    variant(() => {
+      fs.mkdirSync(path.join(fix.dir, '.git', 'branches'), { recursive: true });
+      fs.writeFileSync(path.join(fix.dir, '.git', 'branches', 'legacy'), `${fwd(fix.other)}\n`);
+    }, () => {
+      refused('git fetch legacy && git push origin main', 'part 2, a file branches/legacy names the other remote (it writes refs/heads/legacy)');
+    });
+    variant(() => {
+      fs.mkdirSync(path.join(fix.dir, '.git', 'remotes'), { recursive: true });
+      fs.writeFileSync(path.join(fix.dir, '.git', 'remotes', 'old'), `URL: ${fwd(fix.other)}\nPull: refs/heads/*:refs/heads/*\n`);
+    }, () => {
+      refused('git fetch origin && git push origin main', 'part 2, a file in remotes/');
+    });
+    const norepo = path.join(scratch, 'go-no-repository');
+    fs.mkdirSync(norepo, { recursive: true });
+    refused(`git -C ${fwd(norepo)} fetch && git push origin main`, 'part 2, the fetch -C directory is no repository');
+    const bad = mkFix('bad');
+    git(bad.dir, 'config', '--add', 'remote.other.fetch', '+refs/heads/*:refs/heads/o-*');
+    git(bad.dir, 'branch', 'o-main');
+    refused(`git -C ${fwd(bad.dir)} fetch other && git -C ${fwd(bad.dir)} push origin main`, 'part 2, the other clone holds the bad refspec, fetch and push there');
+    refused(`git -C ${fwd(bad.dir)} fetch other && git push origin main`, 'part 2, the fetch repository is read, not the push one');
+
+    // Part 3, the push.
+    const P3 = [
+      ['git fetch other && git push origin other/main:main', 'part 3, a remote-tracking source'],
+      ['git fetch other && git push origin refs/remotes/other/main:refs/heads/main', 'part 3, a full remote-tracking source'],
+      ['git fetch other main && git push origin FETCH_HEAD:refs/heads/x', 'part 3, FETCH_HEAD as the source'],
+      ['git fetch --tags other && git push --tags origin', 'part 3, --tags'],
+      ['git fetch other && git push --follow-tags origin main', 'part 3, --follow-tags'],
+      ['git fetch other && git push --follow origin main', 'part 3, --follow abbreviates --follow-tags'],
+      ['git fetch origin && git push origin tag v1', 'part 3, the form tag <name>'],
+      ['git fetch origin && git push origin refs/tags/v1', 'part 3, a tag by its full name'],
+      ['git fetch origin && git push origin v1', 'part 3, a tag by its short name'],
+      ['git fetch origin && git push --all origin', 'part 3, --all'],
+      ['git fetch origin && git push --branches origin', 'part 3, --branches'],
+      ["git fetch origin && git push origin 'refs/heads/*:refs/heads/*'", 'part 3, a refs/heads glob'],
+      ["git fetch origin && git push origin 'refs/*:refs/*'", 'part 3, a refs glob'],
+      ['git fetch origin && git push origin :', 'part 3, the refspec : (matching)'],
+      [`git fetch origin && git push origin ${sha}:refs/heads/x`, 'part 3, a commit id as the source'],
+      ['git fetch origin && git push origin main~1:refs/heads/x', 'part 3, main~1 as the source'],
+      ['git fetch origin && git push origin nosuch', 'part 3, a name no ref has'],
+      ['git fetch origin && git push origin -- -x:main', 'part 3, a source that starts with -'],
+    ];
+    for (const [command, tag] of P3) refused(command, tag);
+    variant(() => { cfg('branch.main.remote', 'origin'); cfg('branch.main.merge', 'refs/heads/main'); }, () => {
+      refused("git fetch origin && git push origin 'main@{upstream}:main'", 'part 3, main@{upstream} as the source');
+    });
+    variant(() => git(fix.dir, 'symbolic-ref', 'refs/heads/alias', 'refs/remotes/other/main'), () => {
+      refused('git fetch other && git push origin alias:main', 'part 3, a local branch that is a symbolic ref to a remote-tracking ref');
+    });
+    variant(() => { git(fix.dir, 'tag', 'both'); git(fix.dir, 'branch', 'both'); }, () => {
+      refused('git fetch origin && git push origin both', 'part 3, a tag and a branch both named both');
+    });
+    variant(() => cfg('push.default', 'matching'), () => refused('git fetch origin && git push', 'part 3, push.default matching'));
+    variant(() => cfg('push.default', 'nothing'), () => refused('git fetch origin && git push', 'part 3, push.default nothing'));
+    variant(() => { cfg('push.default', 'simple'); cfg('--add', 'push.default', 'matching'); }, () => {
+      refused('git fetch origin && git push', 'part 3, push.default set twice, simple then matching (the last wins)');
+    });
+    variant(() => cfg('remote.origin.push', 'refs/heads/main:refs/heads/main'), () => {
+      refused('git fetch origin && git push', 'part 3, remote.origin.push set');
+    });
+    variant(() => cfg('remote.origin.mirror', 'true'), () => refused('git fetch origin && git push', 'part 3, remote.origin.mirror true'));
+    variant(() => cfg('push.followTags', 'true'), () => refused('git fetch origin && git push origin main', 'part 3, push.followTags true'));
+
+    // The level (review 1-4): the pushed repository's own policy file decides, not the guard's.
+    const polFile = path.join(fix.dir, '.claude', 'hooks', 'policy.json');
+    const putPolicy = (content) => () => {
+      fs.mkdirSync(path.dirname(polFile), { recursive: true });
+      if (content === null) fs.mkdirSync(polFile);
+      else fs.writeFileSync(polFile, content);
+    };
+    const lvFile = (level) => `${JSON.stringify({ git: { refusals: level } }, null, 2)}\n`;
+    const LINE = 'git fetch origin && git push origin main';
+    variant(putPolicy(lvFile('strict')), () => {
+      for (const g of ['balanced', 'broad']) {
+        guardCase(id(), { command: LINE, cwd: fix.dir, policy: LV[g], policyName: `guard ${g}, level: the pushed repository strict` }, 20, isSharedAny);
+      }
+    });
+    variant(putPolicy(lvFile('balanced')), () => {
+      passOne(LINE, { policy: LV.strict, cwd: fix.dir, tag: 'guard strict, level: the pushed repository balanced' });
+    });
+    variant(putPolicy(lvFile('broad')), () => {
+      passOne(LINE, { policy: LV.strict, cwd: fix.dir, tag: 'guard strict, level: the pushed repository broad' });
+    });
+    for (const [what, content] of [['git.refusals an unknown value', lvFile('lenient')], ['policy.json unparseable', '{ "git": { "refusals": '], ['policy.json a directory', null]]) {
+      variant(putPolicy(content), () => {
+        for (const g of ALL) {
+          guardCase(id(), { command: LINE, cwd: fix.dir, policy: LV[g], policyName: `guard ${g}, level unreadable: ${what}` }, 20, isSharedAny);
+        }
+      });
+    }
+
+    // Allowed.
+    allowed('git fetch origin && git push origin main', 'part 3, the plain line');
+    allowed('git fetch origin && git push', 'push.default unset');
+    for (const v of ['simple', 'current']) {
+      variant(() => cfg('push.default', v), () => allowed('git fetch origin && git push', `push.default ${v}`));
+    }
+    variant(() => { cfg('push.default', 'upstream'); cfg('branch.main.remote', 'origin'); cfg('branch.main.merge', 'refs/heads/main'); },
+      () => allowed('git fetch origin && git push', 'push.default upstream'));
+    variant(() => cfg('remote.origin.mirror', 'false'), () => allowed('git fetch origin && git push', 'remote.origin.mirror false'));
+    for (const src of ['HEAD', 'HEAD:refs/heads/x', 'main:main', 'refs/heads/main:refs/heads/main']) allowed(`git fetch origin && git push origin ${src}`, `source ${src}`);
+    allowed('git fetch origin main && git push origin side', 'a local branch that is not checked out');
+    variant(() => git(fix.dir, 'checkout', '-q', '--detach'), () => {
+      allowed('git fetch origin && git push origin HEAD:refs/heads/x', 'detached HEAD');
+    });
+    allowed('git fetch --all --prune --tags && git push origin main', 'a fetch of everything, pruning, with tags');
+    allowed('git fetch -o user origin && git push origin main', '-o user is a server option, a separate word');
+    variant(() => cfg('--replace-all', 'remote.origin.fetch', '+refs/heads/main:refs/remotes/origin/main'), () => {
+      allowed('git fetch origin && git push origin main', 'remote.origin.fetch maps one branch to refs/remotes');
+    });
+    for (const extra of ['+refs/tags/*:refs/tags/*', '+refs/pull/*/head:refs/remotes/origin/pr/*', '^refs/heads/tmp/*']) {
+      variant(() => cfg('--add', 'remote.origin.fetch', extra), () => allowed('git fetch origin && git push origin main', `remote.origin.fetch also holds ${extra}`));
+    }
+    variant(() => { cfg('--unset-all', 'remote.origin.fetch'); cfg('--unset-all', 'remote.other.fetch'); }, () => {
+      allowed('git fetch origin && git push origin main', 'every remote.*.fetch unset (the config read finds no key)');
+    });
+    variant(() => {
+      fs.mkdirSync(path.join(fix.dir, '.git', 'branches'), { recursive: true });
+      fs.mkdirSync(path.join(fix.dir, '.git', 'remotes'), { recursive: true });
+    }, () => allowed('git fetch origin && git push origin main', 'empty branches/ and remotes/ directories'));
+
+    // The advice and the log.
+    goCase(id(), 'balanced: git fetch origin && git add . && git push origin main refuses naming git add ., its log line has sub add', () => {
+      const f = path.join(logDirO, 'advice-add.jsonl');
+      fs.rmSync(f, { force: true });
+      const r = runIn('git fetch origin && git add . && git push origin main', LV.balanced, fix.dir, f);
+      const d = parseDecision(r.stdout);
+      const l = readLines(f);
+      return (d && d.decision === 'deny' && d.reason.includes('The push shares its line with `git add .`') && !d.reason.includes('shares its line with `git fetch') &&
+        l.length === 1 && l[0].outcome === 'refused' && l[0].rule === 20 && l[0].test === 'shared' && l[0].sub === 'add') ||
+        `reason ${d && d.reason}, log ${JSON.stringify(l)}`;
+    });
+    for (const command of ["bash -c 'git fetch origin && git push origin main'", "git fetch origin && bash -c 'git push origin main'"]) {
+      for (const lv of ['balanced', 'broad']) passOne(command, { policy: LV[lv], cwd: fix.dir, tag: `${lv}, a held push is read in both dialects and logs one line` });
+    }
+  }
+
+  // notePass with a test name it does not know throws, which the hook turns into exit 2 (a block).
+  // The guard is required in a child, so its uncaughtException handler is the child's, as in the hook.
+  goCase(logCaseId(), 'notePass with an unknown test name throws: the process exits 2 with the internal-error line', () => {
+    const r = spawnSync(NODE, ['-e', `require(${JSON.stringify(path.join(HOOKS, 'git-guard.js'))}).notePass({ passes: [] }, 20, 'no-such-test', 'fetch')`],
+      { encoding: 'utf8', timeout: 30000, input: '' });
+    return (r.status === 2 && r.stdout === '' && /git-guard: internal error \(unknown pass test no-such-test\)/.test(r.stderr)) || `exit ${r.status}: ${r.stdout} ${r.stderr}`;
+  });
 }
 
 // ---------- the privacy scan: rule 20, the CLI, the pre-push hook (group PV; ADR 0018) ----------

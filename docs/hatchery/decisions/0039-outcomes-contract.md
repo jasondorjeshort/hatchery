@@ -5,6 +5,13 @@ pointers. File and function names are those of `git-guard.js`, `shell-parse.js` 
 as of the base at 389844a. Line numbers are not given; the coder reads the functions.
 [length: the exact tests, formats, texts and cases ten build passes implement from; split by topic it would scatter one contract]
 
+Amended 2026-12-11, after the review of P4's build: test 2(b) is rewritten fail-closed, with its
+required cases in section 9 and its lines in section 8 (P4 and P9). The first wording rested on "a
+push sends local refs", which is false: a push sends any ref it names. Every line the new wording
+accepts, the first one accepted too. Section 12's count for (b) was taken under the first wording
+and is an upper bound, since the log does not hold the lines' text. The coordinator decided; a
+tightening takes no critic and no owner's word.
+
 ## 1. Which class gets which outcome, by level
 
 The outcomes:
@@ -52,13 +59,112 @@ directory, git failing, or a file unreadable. A pass writes a log line (section 
   that is `"git": { "commit": { "subagents": "any", ... }, "integrate": { "subagents": ["runner"],
   "protectedBranches": null } }`. Rule 4's code already reads `"any"`. Its advice for an integration
   names `git.integrate`. Nothing else changes in rule 4.
-- **(b) `fetch` as read-only.** In rule 20's read-only test (`notReadOnly`), `fetch` is read-only when:
-  - no argument after the subcommand holds `:` (so `a:b`, `+a:b` and a URL all keep the refusal);
-  - and it has none of `--update-head-ok`, `-u`, `--refmap`, `--upload-pack`, `--recurse-submodules`
-    in any abbreviation;
-  - and it meets the list's existing option, variable, redirection and pipe tests.
+- **(b) `fetch` as read-only company.** In rule 20's read-only test (`notReadOnly`), a `fetch`
+  beside a push is read-only when the three parts below all hold.
 
-  Only `refs/remotes/*`, tags and `FETCH_HEAD` are written then, and a push sends local refs.
+  The invariant: every ref the push sends is one that no fetch on the line can write, so the push
+  sends the commits the scan read. A fetch writes the destinations of its refspecs, tags and
+  `FETCH_HEAD`, and a push sends any ref it names. Parts 1 and 2 keep the fetch out of
+  `refs/heads/*`; part 3 keeps the push inside it and away from tags.
+
+  When it is asked: at balanced and broad only, and only when the company would otherwise refuse
+  and reading `fetch` this way changes the answer. The level is the pushed repository's
+  (`pushedPolicy`, found as the scan's section is; section 10). A level that cannot be read keeps
+  the refusal. So does any part that fails or cannot run: no directory, git failing, a file or a
+  directory unreadable. The line is then refused exactly as without the test.
+
+  1. **The fetch's own words** (`fetchWrites`, `FETCH_WRITES`).
+     - Every argument is visible on the line. An opaque fetch refuses, as for the rest of the list.
+     - No argument after the subcommand holds `:`. So `a:b`, `+a:b`, a URL and `--filter=tree:0`
+       keep the refusal.
+     - No option is, abbreviates or extends one of `--update-head-ok`, `--refmap`, `--upload-pack`,
+       `--recurse-submodules`, `--set-upstream` and `--stdin`.
+       - `--set-upstream` writes `branch.<current>.remote` and `.merge`, which change where a push
+         with no refspec sends.
+       - `--stdin` reads refspecs the line does not show.
+       - An option that extends a listed one (`--recurse-submodules-default`) refuses: git has no
+         such option that is known to be harmless.
+     - No single-dash word holds `u`: `-u` alone, bundled or glued (`-pu`, `-up`). This also
+       refuses `-ouser` and `-o=u`, server options that write nothing, while `-o user` passes. The
+       over-refusal is accepted: telling the two apart means reading every short option git has.
+     - It meets the list's existing option, variable, redirection and pipe tests.
+  2. **The fetch's repository.** What a fetch with no refspec writes is set by its repository. So
+     that is read for each fetch part 1 accepts, in the fetch's resolved directory with its own
+     `-C` and `--git-dir` (as `gitContext` builds a context for a push). Every remote is read,
+     whichever one the fetch names, so `--all`, `--multiple`, a remote group and the default remote
+     need no reading of their own.
+     - `git rev-parse --git-common-dir` succeeds. Outside a repository the config read below exits
+       as it does for "no key", so this comes first.
+     - That directory's `remotes/` and `branches/` each hold no entry. Absent or empty passes;
+       unreadable refuses. These are git's older remote files, which `git config` does not show:
+       `git fetch <name>` with a file `branches/<name>` writes `refs/heads/<name>`.
+     - `git config --null --get-regexp '^remote\..*\.fetch$'` is read. Exit 1 with no output means
+       no key and passes; any other failure refuses. Each entry ends in NUL and holds the key, a
+       newline and the value. A value passes when:
+       - it starts with `^` (a negative refspec writes nothing); or
+       - less one leading `+`, the text after its first `:` starts with `refs/remotes/` or
+         `refs/tags/`.
+
+       Every other value refuses: a destination under `refs/heads/`, `refs/*`, an unqualified one
+       (git reads `main:side` as `refs/heads/side`), an empty one, or no `:` at all.
+  3. **The push.** Read in the push's directory, with the context the scan uses (`pushedPolicy`).
+     Each config read is `git config --get`, which gives the value git uses (the last one set);
+     exit 1 with no output is unset, and any other failure refuses.
+     - It has none of `--tags`, `--follow-tags`, `--all`, `--branches` and `--mirror`, in any
+       abbreviation (the code's `SENDS_MORE`).
+     - `git config --type=bool --get push.followTags` is unset or prints `false`.
+     - Its refspecs are the words after the repository. With none, it passes only when all of these
+       hold, and its one source is then `HEAD`:
+       - the remote `pushRemote` picks has no `remote.<remote>.push` value (a URL or a path has
+         none);
+       - `git config --type=bool --get remote.<remote>.mirror` is unset or prints `false`;
+       - `push.default` is unset, or is `simple`, `current` or `upstream` in any case. `matching`,
+         `nothing` and every other value refuse.
+     - For each refspec, the source is the text before its first `:`, or the whole word, less one
+       leading `+`.
+       - These refuse: the form `tag <name>`; the refspec `:` (git reads it as matching); a source
+         that holds `*`; a source that starts with `-`.
+       - An empty source with a destination (`:old`, a deletion) sends nothing and is skipped.
+       - For any other source, `git rev-parse --verify --symbolic-full-name <source>` must exit 0
+         and print exactly one line, and that line must be `HEAD` or start with `refs/heads/`.
+
+     Why each of these:
+     - A mirror remote and a glob outside `refs/heads/` are expanded when the scan runs, and a
+       fetch can create refs they match afterwards (`refs/*:refs/*` in a clone that has no
+       remote-tracking ref yet).
+     - `--all`, `--branches`, a `refs/heads/*` glob and `matching` would hold under parts 1 and 2.
+       They refuse so that the test has one rule: every source is named on the line, or is the
+       current branch.
+     - `--verify`: without it `rev-parse` prints a work-tree path as written, so a directory
+       `refs/heads/x` would read as a branch.
+
+     Observed with git 2.56:
+     - `main`, `heads/main`, `@` and `HEAD` on a branch print `refs/heads/main`; a detached `HEAD`
+       prints `HEAD`.
+     - `origin/main`, `main@{upstream}`, and a local branch that is a symbolic ref to a
+       remote-tracking ref, print `refs/remotes/...`. A tag prints `refs/tags/...`, and
+       `FETCH_HEAD` prints itself.
+     - A commit id, `main~1`, `main@{0}`, and a name that is both a tag and a branch, print
+       nothing. An unknown name or a path exits 128.
+     - The same git still reads a `branches/<name>` and a `remotes/<name>` file (part 2), with a
+       notice that they are deprecated.
+
+  What follows the test:
+  - When the fetch is accepted and another command on the line still refuses, the advice names
+    that command (`git add .`), not the fetch.
+  - When a part fails, the advice and the log line are the ones the line gets without the test.
+    Saying which part failed is P9's (section 8).
+  - A push the test let through, and the scan then passed, writes one pass line (section 7),
+    however many readings the push has.
+
+  Trusted, not read: a program the repository's config already names for a remote (an `ext::` URL,
+  `remote.<name>.uploadpack`). The rest of the read-only list trusts the repository's config the
+  same way (`ls-remote` by a remote's name), and config set on the line refuses. A fetch may still
+  write tags, or move them with `--force`; part 3 is why no push here sends one.
+
+  Deferred: the over-refusals above (a short word holding `u`; a repository with an older remote
+  file; a push of a set, or to a mirror). Revived when the deny log of a repository at balanced or
+  broad holds 5 or more shared-line refusals with `sub` `fetch` in 30 days.
 - **(c) Hook-active company.** Rule 20 passes company whose subcommands are all among `add`,
   `commit`, `commit-tree` and `tag`, each meeting the read-only list's option tests, when all of
   these hold:
@@ -327,7 +433,12 @@ Every pass from P3 on reads the level (P2), and its cases cover all three levels
    - the agreement's `git.md` sentence on who commits;
    - the `commit` skill, and the `coder`, `tester` and `runner` agent texts on who commits;
    - hook specs row 4.
-4. **P4, `fetch` read-only (2b).** Hook specs row 20.
+4. **P4, `fetch` read-only (2b).** Hook specs row 20, and section 9's required cases for 2(b).
+   The row's sentence on the test:
+   - states the three parts of 2(b), with every option, key and file each one reads;
+   - states that every argument of the fetch must be visible on the line (an opaque fetch refuses
+     as `arguments`). The row says this of the read-only list and must say it of the fetch too;
+   - says one pass line per push, as section 2(b) does.
 5. **P5, discarding commands (2d) and config reads (2e).** Rows 5 to 9, 16, 17 and 19.
 6. **P6, test config files (2f).** Rows 14 and 15.
 7. **P7, the identities file (3).** The scan's reader and notices; rule 20's fields-only advice
@@ -338,6 +449,9 @@ Every pass from P3 on reads the level (P2), and its cases cover all three levels
    - `.claude/skills/commit/judge.md`: the template, the verdict set by level, the file shape, and
      the escalation message of section 6, verbatim, with its reply mapping.
    - The refusal texts of section 6.
+   - The shared-line advice when test 2(b) was asked and a part failed: it says which part, and
+     what to drop or change. Until then that line reads "`fetch` is not a read-only command", which
+     at balanced is wrong on its face (the P4 review).
    - The agreement's `git.md` line on `privacy.allow`: a judged lift goes through `--allow`, which
      at broad also writes a paired line in the identities file and a `word` fingerprint; the other
      lists stay the owner's at every level.
@@ -385,6 +499,86 @@ Every pass from P3 on reads the level (P2), and its cases cover all three levels
   - at strict, every "now allowed" case above is refused as before;
   - at broad, `--allow` writes a `word` fingerprint and a paired identity line;
   - an unknown level value is a malformed policy.
+- Test 2(b), required, not examples (the amendment of 2026-12-11). The fixture is a clone with the
+  remotes `origin` (the push's target) and `other`, each fetched once; the local branches `main`
+  (checked out) and `side`; a tag `v1`; and outgoing commits the scan passes. A case that changes
+  config or adds a file says so.
+  - "Refused" is refused at every level, as a shared line and never as a scan error.
+  - "Allowed" is allowed at balanced and broad with one `fetch-readonly` pass line, and refused at
+    strict.
+  - Refused, the fetch's own words (part 1):
+    - `git fetch --stdin other <<< main:side && git push origin side`;
+    - `echo main:side | git fetch --stdin other && git push origin side`;
+    - `git fetch --std origin < specs.txt && git push origin main`;
+    - in PowerShell, `'main:main' | git fetch --stdin origin; git push origin main`;
+    - `git fetch --set-upstream origin main && git push`;
+    - `git fetch --recurse-submodules-default=yes origin && git push origin main`;
+    - `git fetch -ouser origin && git push origin main`, and the same with `-o=u`;
+    - `git fetch $R && git push origin main`.
+  - Refused, the fetch's repository (part 2). Unless a line is given, the line is
+    `git fetch other && git push origin main`:
+    - `+refs/heads/*:refs/heads/o-*` added to `remote.other.fetch`, and a local branch `o-main`:
+      `git fetch other && git push origin o-main`, and also `git fetch origin && git push origin
+      main` (every remote's values count);
+    - `remote.other.fetch` set to `+refs/*:refs/*`;
+    - `refs/heads/main:side` added to `remote.other.fetch`; and, apart from that, `refs/heads/main`
+      (no `:`) added to it;
+    - a file `branches/legacy` in the git directory that names the other remote's repository:
+      `git fetch legacy && git push origin main`;
+    - any file in `remotes/` in the git directory: `git fetch origin && git push origin main`;
+    - `git -C <a directory that is no repository> fetch && git push origin main`;
+    - run from the fixture, with `<bad>` a second clone whose `remote.other.fetch` holds
+      `+refs/heads/*:refs/heads/o-*`: `git -C <bad> fetch other && git -C <bad> push origin main`
+      (the fetch's own repository is the one read).
+  - Refused, the push (part 3):
+    - `git fetch other && git push origin other/main:main`;
+    - `git fetch other && git push origin refs/remotes/other/main:refs/heads/main`;
+    - `git fetch other main && git push origin FETCH_HEAD:refs/heads/x`;
+    - `git fetch --tags other && git push --tags origin`;
+    - `git fetch other && git push --follow-tags origin main`, and the same with `--follow`;
+    - `git fetch origin && git push origin tag v1`, and with `refs/tags/v1` and with `v1` as the
+      refspec;
+    - `git fetch origin && git push --all origin`, and the same with `--branches`;
+    - `git fetch origin && git push origin 'refs/heads/*:refs/heads/*'`, and with `'refs/*:refs/*'`;
+    - `git fetch origin && git push origin :`;
+    - `git fetch origin && git push origin <a commit id>:refs/heads/x`, and with `main~1` as the
+      source;
+    - `git fetch origin && git push origin nosuch`, where no ref has that name;
+    - `git fetch origin && git push origin 'main@{upstream}:main'`;
+    - `git fetch origin && git push origin -- -x:main`;
+    - a local branch `alias` made a symbolic ref to `refs/remotes/other/main`:
+      `git fetch other && git push origin alias:main`;
+    - a tag and a branch both named `both`: `git fetch origin && git push origin both`;
+    - `git fetch origin && git push`, with `push.default` set to `matching`; to `nothing`; and set
+      twice, `simple` then `matching` (git uses the last);
+    - `git fetch origin && git push`, with `remote.origin.push` set to
+      `refs/heads/main:refs/heads/main`; and with `remote.origin.mirror` set to `true`;
+    - `git fetch origin && git push origin main`, with `push.followTags` set to `true`.
+  - Refused, the level. The line is `git fetch origin && git push origin main`, pushed from a
+    nested repository with its own policy file (as PV48's fixtures):
+    - the pushed repository strict under a balanced guard;
+    - the pushed repository's level unreadable (`git.refusals` an unknown value; `policy.json`
+      unparseable; `policy.json` a directory): refused as a shared line, not passed.
+  - Allowed:
+    - `git fetch origin && git push origin main`;
+    - the same line, with the pushed repository balanced under a strict guard;
+    - `git fetch origin && git push`, with `push.default` unset, and set to `simple`, `current` and
+      `upstream`; and with `remote.origin.mirror` set to `false`;
+    - `git fetch origin && git push origin HEAD`, and with `HEAD:refs/heads/x`, `main:main` and
+      `refs/heads/main:refs/heads/main` as the refspec;
+    - `git fetch origin main && git push origin side` (a local branch that is not checked out);
+    - `HEAD` detached: `git fetch origin && git push origin HEAD:refs/heads/x`;
+    - `git fetch --all --prune --tags && git push origin main`;
+    - `git fetch -o user origin && git push origin main`;
+    - `git fetch origin && git push origin main`, with `remote.origin.fetch` set to
+      `+refs/heads/main:refs/remotes/origin/main`; with `+refs/tags/*:refs/tags/*`,
+      `+refs/pull/*/head:refs/remotes/origin/pr/*` and `^refs/heads/tmp/*` added to it; with every
+      `remote.*.fetch` value unset (the config read finds no key); and with empty `branches/` and
+      `remotes/` directories in the git directory.
+  - The advice and the log:
+    - `git fetch origin && git add . && git push origin main` at balanced: the refusal names
+      `git add .`, and its log line has `sub` `add`;
+    - `bash -c 'git fetch origin && git push origin main'`: allowed with one pass line, not two.
 
 ## 10. The level: key, setup, question
 
