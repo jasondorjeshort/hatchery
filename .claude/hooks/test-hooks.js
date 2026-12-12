@@ -167,6 +167,11 @@ function scratchPolicy(name, obj) {
   fs.writeFileSync(f, typeof obj === 'string' ? obj : JSON.stringify(obj));
   return f;
 }
+// A strict-level policy (ADR 0039): no fact test runs, so a discarding command is refused in the clean scratch
+// repositories as before the tests of 2(d) existed. Older cases that check how a command is recognised (words,
+// abbreviations, the log's mechanics) run under it; the tests' own behaviour is group GO's.
+const STRICT_POLICY = scratchPolicy('strict-base', Object.assign({}, HATCHERY_POLICY, { git: Object.assign({}, HATCHERY_POLICY.git, { refusals: 'strict' }) }));
+const STRICT_IDS = new Set(['G13', 'G15', 'G18', 'GX11', 'GX13', 'GX15', 'GX16', 'GN15', 'GN16', 'GN17', 'GN18', 'GR01', 'GR02', 'GR06', 'GR59', 'GR60', 'GR61']);
 // Every hook the harness spawns logs its denials to a scratch file (ADR 0035 item 5), never the
 // owner's ~/.claude/git-guard-denials.jsonl; a case that tests the home default passes undefined.
 const DENY_LOG = path.join(scratch, 'git-guard-denials.jsonl');
@@ -322,7 +327,7 @@ const G = [
   ['GX25', '(empty stdin)', null, 'internal', ''],
 ];
 
-for (const [id, command, agent, expect, raw, extra] of G) guardCase(id, { command, agent, raw }, expect, extra);
+for (const [id, command, agent, expect, raw, extra] of G) guardCase(id, { command, agent, raw, policy: STRICT_IDS.has(id) ? STRICT_POLICY : undefined }, expect, extra);
 
 // New rules (13 to 17, and the additions to 12), under the Hatchery policy.
 const CAPPED = (d) => d.reason.includes('more global options git-guard does not know') || 'reason lacks the sentence for options past MAX_READINGS';
@@ -369,7 +374,7 @@ const GN = [
   ['GN37', 'git --some-new-option v status', 'coder', 'allow'],
   ['GN38', 'git --o1 --o2 --o3 --o4 --o5 --o6 --o7 --o8 --o9 --o10 status', 'coder', 19, CAPPED], // past MAX_READINGS
 ];
-for (const [id, command, agent, expect, extra] of GN) guardCase(id, { command, agent }, expect, extra);
+for (const [id, command, agent, expect, extra] of GN) guardCase(id, { command, agent, policy: STRICT_IDS.has(id) ? STRICT_POLICY : undefined }, expect, extra);
 
 // A global option's value that is an expansion may split into the subcommand: with none written
 // after it, the reading is opaque (review of the fix above). [id, command, tool, agent, expect]
@@ -529,7 +534,7 @@ const GR = [
   ['GR64', 'git reflog delete HEAD@{1}', 'Bash', null, 12],
 ];
 for (const [id, command, tool, agent, expect, cwd, policy] of GR) {
-  guardCase(id, { command, tool, agent, cwd: cwd || undefined, policy: policy || undefined }, expect);
+  guardCase(id, { command, tool, agent, cwd: cwd || undefined, policy: policy || (STRICT_IDS.has(id) ? STRICT_POLICY : undefined) }, expect);
 }
 // A reassembled Start-Process command carries the note: git ran from text, not as the command word.
 guardCase('GR65', { command: 'Start-Process git -ArgumentList "push --force"', tool: 'PowerShell' }, 1, withNote);
@@ -1105,7 +1110,7 @@ const GV = [
     if (!selected(id)) continue;
     const input = { hook_event_name: 'PreToolUse', tool_name: dialect === 'ps' ? 'PowerShell' : 'Bash', cwd: repoMain, tool_input: { command } };
     const deletion = /git push[^;&|]*(--delete|\s:[^\s])/.test(command);
-    const r = run('git-guard', JSON.stringify(input), envWith({ HOOK_POLICY_FILE: deletion ? deletes : POLICIES.hatchery, GIT_GUARD_MERGED: '', HOME: guardHome, USERPROFILE: guardHome }));
+    const r = run('git-guard', JSON.stringify(input), envWith({ HOOK_POLICY_FILE: deletion ? deletes : (id === 'GV336' || id === 'GV338' ? STRICT_POLICY : POLICIES.hatchery), GIT_GUARD_MERGED: '', HOME: guardHome, USERPROFILE: guardHome }));
     const d = r.code === 0 && r.stdout ? parseDecision(r.stdout) : null;
     const reason = d && d.decision === 'deny' && typeof d.reason === 'string' ? d.reason : null;
     let ok = false;
@@ -1183,7 +1188,8 @@ const GV = [
     guardRun('git status; $X reset --hard', { HOOK_DENY_LOG: f });
     // A fetch with a refspec: test 2(b) of ADR 0039 does not accept it at the default level (balanced).
     guardRun('git fetch origin a:b && git push origin main', { HOOK_DENY_LOG: f });
-    guardRun('git reset --hard', { HOOK_DENY_LOG: f });
+    // A rule with its sub, as a strict refusal writes it: no test and no why (a balanced one carries them, group GO).
+    guardRun('git reset --hard', { HOOK_DENY_LOG: f, HOOK_POLICY_FILE: STRICT_POLICY });
     guardRun("$SHELL -c 'git push --force origin main'", { HOOK_DENY_LOG: f });
     const l = readLog(f) || [];
     const got = l.map((e) => [e.rule, e.test, e.as, e.held, e.why, e.sub].filter((x) => x !== undefined).join(' '));
@@ -1196,14 +1202,14 @@ const GV = [
     return (r.code === 0 && r.stdout === '' && !fs.existsSync(f)) || `exit ${r.code}, stdout ${r.stdout}, file ${fs.existsSync(f)}`;
   });
   logCase('GL04', 'an unwritable log path (a directory) changes no verdict', () => {
-    const r1 = guardRun('git reset --hard', { HOOK_DENY_LOG: logDir });
+    const r1 = guardRun('git reset --hard', { HOOK_DENY_LOG: logDir, HOOK_POLICY_FILE: STRICT_POLICY });
     const r2 = guardRun('git status', { HOOK_DENY_LOG: logDir });
     const d = r1.code === 0 ? parseDecision(r1.stdout) : null;
     return (!!d && d.reason.startsWith(`git-guard: ${PREFIX[5]}: \``) && r2.code === 0 && r2.stdout === '') || `exit ${r1.code} ${r1.stdout} ${r1.stderr}; exit ${r2.code} ${r2.stdout}`;
   });
   logCase('GL05', 'HOOK_DENY_LOG unset, the home redirected: the file appears under that home', () => {
     const h = path.join(scratch, 'deny-home');
-    const r = guardRun('git reset --hard', { HOOK_DENY_LOG: undefined, HOME: h, USERPROFILE: h });
+    const r = guardRun('git reset --hard', { HOOK_DENY_LOG: undefined, HOME: h, USERPROFILE: h, HOOK_POLICY_FILE: STRICT_POLICY });
     const l = readLog(path.join(h, '.claude', 'git-guard-denials.jsonl'));
     return (denied(r) && l && l.length === 1 && l[0].rule === 5) || `denied ${denied(r)}, log ${JSON.stringify(l)}`;
   });
@@ -1275,9 +1281,10 @@ const GV = [
   const nowAt = (s) => new Date(Date.now() - s * 1000).toISOString();
   logCase('GL30', 'a refused guard line carries outcome "refused"', () => {
     const f = fileOf('outcome');
-    guardRun('git reset --hard', { HOOK_DENY_LOG: f });
+    guardRun('git reset --hard', { HOOK_DENY_LOG: f, HOOK_POLICY_FILE: STRICT_POLICY });
     const l = readLog(f) || [];
-    return (l.length === 1 && l[0].outcome === 'refused') || JSON.stringify(l);
+    // At strict no probe runs: the line carries neither test nor why.
+    return (l.length === 1 && l[0].outcome === 'refused' && l[0].rule === 5 && l[0].test === undefined && l[0].why === undefined) || JSON.stringify(l);
   });
   logCase('GL31', 'the payload\'s session_id and tool_use_id are logged as session and toolUseId', () => {
     const f = fileOf('ids');
@@ -1315,7 +1322,7 @@ const GV = [
     return (r.code === 0 && counts.length === 1 && /refused/.test(counts[0]) && /rule 19/.test(counts[0]) && /alone/.test(counts[0])) || `exit ${r.code}: ${r.out}`;
   });
   logCase('GL35', '--explain on a refused command prints JSON with decision deny, the rule and the reason, exit 0', () => {
-    const r = explain('git reset --hard');
+    const r = explain('git reset --hard', [], { HOOK_POLICY_FILE: STRICT_POLICY });
     return (r.code === 0 && r.j && r.j.decision === 'deny' && r.j.rule === 5 && typeof r.j.reason === 'string' && r.j.reason.startsWith('git-guard:')) || `exit ${r.code}: ${r.out} ${r.err}`;
   });
   logCase('GL36', '--explain on an allowed command prints JSON with decision allow, exit 0', () => {
@@ -1331,7 +1338,7 @@ const GV = [
     const f = fileOf('explain');
     const marker = path.join(logDir, 'explain-marker');
     const a = explain(`git status; echo x > "${marker}"`, [], { HOOK_DENY_LOG: f });
-    const b = explain('git reset --hard', [], { HOOK_DENY_LOG: f });
+    const b = explain('git reset --hard', [], { HOOK_DENY_LOG: f, HOOK_POLICY_FILE: STRICT_POLICY });
     return (a.code === 0 && b.code === 0 && b.j && b.j.decision === 'deny' && !fs.existsSync(marker) && !fs.existsSync(f)) || `exit ${a.code}/${b.code}, marker ${fs.existsSync(marker)}, log ${fs.existsSync(f)}: ${a.out} ${b.out}`;
   });
   logCase('GL39', '--explain --dialect powershell reads the command as PowerShell: the call operator before git does not hide a reset --hard (rule 5)', () => {
@@ -1349,7 +1356,7 @@ const GV = [
       const bad = [];
       for (const v of ['nul', 'NUL']) {
         const r = spawnSync(NODE, [path.join(HOOKS, 'git-guard.js')], { cwd: d, input, encoding: 'utf8', timeout: 30000,
-          env: envWith({ HOOK_POLICY_FILE: POLICIES.hatchery, HOME: guardHome, USERPROFILE: guardHome, HOOK_DENY_LOG: v }) });
+          env: envWith({ HOOK_POLICY_FILE: STRICT_POLICY, HOME: guardHome, USERPROFILE: guardHome, HOOK_DENY_LOG: v }) });
         const dec = r.status === 0 ? parseDecision(r.stdout) : null;
         const left = fs.readdirSync(d);
         if (!(dec && dec.decision === 'deny' && left.length === 0)) bad.push(`${v}: exit ${r.status}, left ${JSON.stringify(left)}`);
@@ -1385,6 +1392,15 @@ guardCase('GF11', { command: 'git status', policy: scratchPolicy('level-nonstrin
 // One command set under every policy. The absent file must behave as the Hatchery one.
 // [id, command, agent, cwd, { hatchery, taskBranches, singleBranch }]
 const H = 'hatchery';
+// GP20 runs in a repository with a tracked edit: under every policy (no git.refusals key reads as balanced) the
+// reset is then refused by test 2(d)'s state, and the case still checks that the refusal does not depend on the policy.
+const repoDirty = path.join(scratch, 'repo-dirty');
+fs.mkdirSync(repoDirty, { recursive: true });
+git(repoDirty, 'init', '-q');
+fs.writeFileSync(path.join(repoDirty, 'f.txt'), 'a\n');
+git(repoDirty, 'add', 'f.txt');
+git(repoDirty, 'commit', '-q', '-m', 'init');
+fs.writeFileSync(path.join(repoDirty, 'f.txt'), 'b\n');
 const GP = [
   ['01', 'git push', 'pusher', repoMain, { hatchery: 'allow', taskBranches:3, singleBranch:'allow' }],
   ['02', 'git push', 'general-purpose', repoTask, { hatchery: 3, taskBranches:'allow', singleBranch:3 }],
@@ -1405,7 +1421,7 @@ const GP = [
   ['17', 'git push origin HEAD:main', 'general-purpose', repoTask, { hatchery: 3, taskBranches:3, singleBranch:3 }],
   ['18', `git -C ${fwd(repoTask)} commit -m x`, 'general-purpose', repoMain, { hatchery: 4, taskBranches:'allow', singleBranch:'allow' }],
   ['19', `cd ${fwd(repoMain)} && git commit -m x`, 'general-purpose', repoTask, { hatchery: 4, taskBranches:4, singleBranch:'allow' }],
-  ['20', 'git reset --hard', null, repoMain, { hatchery: 5, taskBranches:5, singleBranch:5 }],
+  ['20', 'git reset --hard', null, repoDirty, { hatchery: 5, taskBranches:5, singleBranch:5 }],
   ['21', 'git commit --no-verify -m x', 'general-purpose', repoTask, { hatchery: 4, taskBranches:13, singleBranch:13 }],
   ['22', 'git pull', 'general-purpose', repoMain, { hatchery: 4, taskBranches:'allow', singleBranch:'allow' }],
   ['23', 'git cherry-pick abc', 'general-purpose', repoMain, { hatchery: 4, taskBranches:4, singleBranch:'allow' }],
@@ -2021,6 +2037,641 @@ for (const [n, command, agent, cwd, want] of GP) {
     for (const command of ["bash -c 'git fetch origin && git push origin main'", "git fetch origin && bash -c 'git push origin main'"]) {
       for (const lv of ['balanced', 'broad']) passOne(command, { policy: LV[lv], cwd: fix.dir, tag: `${lv}, a held push is read in both dialects and logs one line` });
     }
+  }
+
+  // ---- ADR 0039 P5: test 2(d), discarding commands over work at stake (rules 5 to 9, 16, 17), and test 2(e),
+  // config reads (rule 19); 0039-outcomes-contract.md sections 1, 2(d), 2(e), 7, 8, 9 (as amended before P5). Cases GO500 and up. ----
+  // Strict refuses as today, never writes a pass line and its refused lines carry no `test` and no `why`.
+  // Balanced and broad allow a line the test accepts, with exactly one pass line, and refuse the rest by the
+  // command's own rule; a refused line of rules 5 to 9, 16 and 17 there carries `test` and `why` (words, line,
+  // state, probe), except rule 9 under a git.branchDelete list, where the test is not asked. Pass-line test names
+  // (section 7): clean-tree for rules 5, 6, 7, 8, 16 and 17, reachable for rule 9, config-read for rule 19; `sub`
+  // is the command's subcommand. A test that inspects the tree runs against a real fixture repository in the
+  // state it names, built fresh for the group. A case that holds before the build (every refusal, and strict) is
+  // a guard; the allowed cases, the pass-line cases and the `test`/`why` assertions on refused lines fail until
+  // the build. Refusals include the lines where the check could see one state and the command act on another:
+  // a directory the guard does not follow, repository or config set on the line, another command on the line,
+  // a probe that fails, a name that means two things, and a state the status does not print.
+  if (!opt.only || opt.only.startsWith('GO') || 'GO'.startsWith(opt.only)) {
+    const LVL = ['balanced', 'broad'];
+    const ALL3 = ['strict', 'balanced', 'broad'];
+    const logDirD = path.join(scratch, 'discard-log');
+    fs.mkdirSync(logDirD, { recursive: true });
+    let nd = 499;
+    const idd = () => `GO${++nd}`;
+    const showD = (c) => JSON.stringify(c.split(fwd(scratch)).join('<scratch>'));
+    const gm = (dir, ...a) => {
+      const r = spawnSync('git', ['-C', dir, '-c', 'user.name=hooks-test', '-c', 'user.email=hooks-test@example.invalid', '-c', 'commit.gpgsign=false', ...a], { encoding: 'utf8' });
+      if (r.status !== 0) { process.stderr.write(`test-hooks: git ${a.join(' ')} failed: ${r.stderr}\n`); process.exit(2); }
+      return (r.stdout || '').trim();
+    };
+    const putF = (fx, rel, text) => {
+      const f = path.join(fx.dir, ...rel.split('/'));
+      fs.mkdirSync(path.dirname(f), { recursive: true });
+      fs.writeFileSync(f, text);
+    };
+    const d = (fx) => fwd(fx.dir);
+    const runD = (command, policy, cwd, file, tool) => {
+      const input = { hook_event_name: 'PreToolUse', tool_name: tool || 'Bash', cwd, tool_input: { command }, session_id: 'sess-go', tool_use_id: 'toolu_go' };
+      return run('git-guard', JSON.stringify(input), envWith({ HOOK_POLICY_FILE: policy, GIT_GUARD_MERGED: 'task/T1', HOME: guardHome, USERPROFILE: guardHome, HOOK_DENY_LOG: file }));
+    };
+    // A fixture: a repository with two commits on main (tracked.txt, sub/inner.txt, more.txt, .gitignore holding
+    // *.log), pushed to origin and fetched. No variant is undone: each state gets its own repository.
+    let fxN = 0;
+    const mkD = (name) => {
+      const base = path.join(scratch, `gd-${++fxN}-${name}`);
+      const fx = { dir: `${base}-work`, up: `${base}-up.git`, base };
+      fs.mkdirSync(fx.dir, { recursive: true });
+      gm(scratch, 'init', '-q', '--bare', fx.up);
+      gm(fx.dir, 'init', '-q');
+      gm(fx.dir, 'config', 'core.autocrlf', 'false');
+      gm(fx.dir, 'checkout', '-q', '-b', 'main');
+      putF(fx, 'tracked.txt', 'base\n');
+      putF(fx, 'sub/inner.txt', 'inner\n');
+      putF(fx, '.gitignore', '*.log\n');
+      gm(fx.dir, 'add', '-A');
+      gm(fx.dir, 'commit', '-q', '-m', 'one');
+      putF(fx, 'more.txt', 'more\n');
+      gm(fx.dir, 'add', '-A');
+      gm(fx.dir, 'commit', '-q', '-m', 'two');
+      gm(fx.dir, 'remote', 'add', 'origin', fx.up);
+      gm(fx.dir, 'push', '-q', 'origin', 'main');
+      gm(fx.dir, 'fetch', '-q', 'origin');
+      return fx;
+    };
+    // A branch with a commit of its own (a file named after it), cut from main; main stays checked out.
+    const mkBranch = (fx, name) => {
+      gm(fx.dir, 'checkout', '-q', '-b', name, 'main');
+      putF(fx, `${name.replace(/\//g, '-')}.txt`, `${name}\n`);
+      gm(fx.dir, 'add', '-A');
+      gm(fx.dir, 'commit', '-q', '-m', `commit on ${name}`);
+      gm(fx.dir, 'checkout', '-q', 'main');
+    };
+    // A committed index entry of mode 160000 and an empty directory for it (a submodule that is not cloned).
+    const addGitlink = (dir) => {
+      gm(dir, 'update-index', '--add', '--cacheinfo', `160000,${gm(dir, 'rev-parse', 'HEAD')},subm`);
+      fs.mkdirSync(path.join(dir, 'subm'), { recursive: true });
+      gm(dir, 'commit', '-q', '-m', 'gitlink');
+    };
+    const bdPolicy = (lv) => scratchPolicy(`discard-bd-${lv}`, Object.assign({}, HATCHERY_POLICY,
+      { git: Object.assign({}, HATCHERY_POLICY.git, { refusals: lv, branchDelete: { branches: ['task/*'], requireMergedPr: true } }) }));
+    const BD = { strict: bdPolicy('strict'), balanced: bdPolicy('balanced'), broad: bdPolicy('broad') };
+    const TESTOF = { 9: 'reachable', 19: 'config-read' };
+    // Allowed at balanced and broad with exactly one pass line.
+    const dPass = (command, rule, test, sub, o) => {
+      const name = idd();
+      goCase(name, `${showD(command)}${o.tool === 'PowerShell' ? ' ps' : ''} (${o.tag}) -> allow, exactly one ${test} pass line (rule ${rule}, sub ${sub})`, () => {
+        const f = path.join(logDirD, `${name}.jsonl`);
+        fs.rmSync(f, { force: true });
+        const r = runD(command, o.policy, o.cwd, f, o.tool);
+        const l = readLines(f);
+        return (r.code === 0 && r.stdout === '' && l.length === 1 && l[0].outcome === 'passed' && l[0].test === test && l[0].rule === rule && l[0].sub === sub &&
+          l[0].caller === 'main' && l[0].dialect === (o.tool === 'PowerShell' ? 'powershell' : 'bash') && /^[0-9a-f]{16}$/.test(l[0].hash)) ||
+          `exit ${r.code}, stdout ${r.stdout}, log ${JSON.stringify(l)}`;
+      });
+    };
+    // A: allowed at balanced and broad with one pass line, refused (the rule's own) at strict.
+    const A = (fx, command, rule, sub, tag, o) => {
+      const x = o || {};
+      const cwd = x.cwd || fx.dir;
+      const pol = x.pol || LV;
+      for (const lv of LVL) dPass(command, rule, TESTOF[rule] || 'clean-tree', sub, { policy: pol[lv], cwd, tool: x.tool, tag: `${lv}, ${tag}` });
+      guardCase(idd(), { command, cwd, tool: x.tool, policy: pol.strict, policyName: `strict, ${tag}` }, rule);
+    };
+    // R: refused with the command's own rule (rule 19 for a config line) at balanced and broad, or at o.levels.
+    const R = (fx, command, rule, tag, o) => {
+      const x = o || {};
+      const cwd = x.cwd || fx.dir;
+      const pol = x.pol || LV;
+      for (const lv of x.levels || LVL) guardCase(idd(), { command, cwd, tool: x.tool, policy: pol[lv], policyName: `${lv}, ${tag}` }, rule);
+    };
+    // One log case: runs the line at a level against its own log file; check gets { r, l } (the lines).
+    const logCase = (label, command, lv, cwd, check, tool, pol) => {
+      const name = idd();
+      goCase(name, label, () => {
+        const f = path.join(logDirD, `${name}.jsonl`);
+        fs.rmSync(f, { force: true });
+        const r = runD(command, (pol || LV)[lv], cwd, f, tool);
+        const l = readLines(f);
+        return check({ r, l }) === true || `exit ${r.code}, stdout ${r.stdout}, log ${JSON.stringify(l)}`;
+      });
+    };
+    // A refused line at balanced and broad: one refused line of the rule, with test and why (section 7).
+    const whyCase = (what, command, cwd, rule, test, why) => {
+      for (const lv of LVL) {
+        logCase(`${lv}: ${what} writes one refused line, rule ${rule}, test ${test}, why ${why}, and no pass line`, command, lv, cwd,
+          ({ r, l }) => r.code === 0 && r.stdout !== '' && l.length === 1 && l[0].outcome === 'refused' && l[0].rule === rule && l[0].test === test && l[0].why === why);
+      }
+    };
+    const explainD = (label, command, lv, cwd, check) => {
+      goCase(idd(), label, () => {
+        const r = spawnSync(NODE, [path.join(HOOKS, 'git-guard.js'), '--explain', command, '--cwd', cwd], { encoding: 'utf8', timeout: 30000, input: 'not read',
+          env: envWith({ HOOK_POLICY_FILE: LV[lv], HOME: guardHome, USERPROFILE: guardHome }) });
+        let j = null;
+        try { j = JSON.parse(r.stdout || ''); } catch (_) { j = null; }
+        return (r.status === 0 && j && check(j) === true) || `exit ${r.status}: ${r.stdout} ${r.stderr}`;
+      });
+    };
+
+    // ---- The fixtures: one repository per state; <c> is FC and <m> is FM in the contract ----
+    const FC = mkD('clean'); // nothing untracked, nothing ignored
+    const FI = mkD('ignored'); putF(FI, 'junk.log', 'x\n');
+    const FU = mkD('untracked'); putF(FU, 'new.txt', 'x\n');
+    const FUD = mkD('untracked-dir'); putF(FUD, 'newdir/f.txt', 'x\n');
+    const FT = mkD('untracked-tmp'); putF(FT, 'a.tmp', 'x\n');
+    const FN = mkD('nested');
+    fs.mkdirSync(path.join(FN.dir, 'nested'), { recursive: true });
+    gm(path.join(FN.dir, 'nested'), 'init', '-q');
+    const FM = mkD('modified'); putF(FM, 'tracked.txt', 'changed\n');
+    const FMS = mkD('modified-sub'); putF(FMS, 'sub/inner.txt', 'changed\n');
+    const FS = mkD('staged'); putF(FS, 'tracked.txt', 'changed\n'); gm(FS.dir, 'add', 'tracked.txt');
+    const FA = mkD('added'); putF(FA, 'added.txt', 'x\n'); gm(FA.dir, 'add', 'added.txt');
+    const FD = mkD('deleted'); fs.rmSync(path.join(FD.dir, 'tracked.txt'));
+    const FR = mkD('removed'); gm(FR.dir, 'rm', '-q', 'tracked.txt');
+    // States the status does not print: an edited file marked assume-unchanged or skip-worktree, a committed gitlink.
+    const FAU = mkD('assume-unchanged'); gm(FAU.dir, 'update-index', '--assume-unchanged', 'tracked.txt'); putF(FAU, 'tracked.txt', 'changed\n');
+    const FSW = mkD('skip-worktree'); gm(FSW.dir, 'update-index', '--skip-worktree', 'sub/inner.txt'); putF(FSW, 'sub/inner.txt', 'changed\n');
+    const FSM = mkD('gitlink'); addGitlink(FSM.dir); gm(FSM.dir, 'push', '-q', 'origin', 'main'); gm(FSM.dir, 'fetch', '-q', 'origin');
+    const FX = mkD('corrupt-index'); fs.writeFileSync(path.join(FX.dir, '.git', 'index'), 'garbage\n');
+    const FK = mkD('stash'); putF(FK, 'tracked.txt', 'changed\n'); gm(FK.dir, 'stash', 'push', '-q');
+    // One commit on main that is not pushed: nothing, a second branch, a tag, or only the stash holds it.
+    const unpushed = (name, hold) => {
+      const fx = mkD(name);
+      putF(fx, 'u.txt', 'u\n'); gm(fx.dir, 'add', '-A'); gm(fx.dir, 'commit', '-q', '-m', 'unpushed');
+      if (hold === 'branch') gm(fx.dir, 'branch', 'keep');
+      if (hold === 'tag') gm(fx.dir, 'tag', 'keeptag');
+      if (hold === 'stash') { putF(fx, 'tracked.txt', 'changed\n'); gm(fx.dir, 'stash', 'push', '-q'); }
+      return fx;
+    };
+    const FP1 = unpushed('unpushed', null);
+    const FP2 = unpushed('unpushed-branch', 'branch');
+    const FP3 = unpushed('unpushed-tag', 'tag');
+    const FP4 = unpushed('unpushed-stash', 'stash');
+    const FPD = mkD('detached'); gm(FPD.dir, 'checkout', '-q', '--detach'); putF(FPD, 'd.txt', 'd\n'); gm(FPD.dir, 'add', '-A'); gm(FPD.dir, 'commit', '-q', '-m', 'detached');
+    const FSA = mkD('symref-head'); mkBranch(FSA, 'sx'); gm(FSA.dir, 'symbolic-ref', 'refs/heads/al', 'refs/heads/sx'); gm(FSA.dir, 'checkout', '-q', 'sx'); fs.writeFileSync(path.join(FSA.dir, '.git', 'HEAD'), 'ref: refs/heads/al\n'); // git symbolic-ref would store the resolved branch
+    const norepo = path.join(scratch, 'go-no-repository-d');
+    fs.mkdirSync(norepo, { recursive: true });
+    const NR = { dir: norepo };
+
+    // ================= Rules 5, 7, 8, 16: reset, whole-tree checkout and restore, forced checkout and switch =================
+    for (const c of ['git reset --hard', 'git reset --hard HEAD', 'git reset --merge', 'git reset --ha', 'git reset --hard --quiet',
+      'git reset --hard HEAD~1', 'git reset --hard main', 'git reset --hard origin/main']) A(FC, c, 5, 'reset', 'clean tree (origin/main holds HEAD)');
+    for (const c of ['git checkout -- .', 'git checkout .', 'git checkout -- :/', 'git checkout HEAD -- .', 'git checkout main -- .', 'git checkout -- sub/..']) {
+      A(FC, c, 7, 'checkout', 'whole-tree checkout on a clean tree');
+    }
+    for (const c of ['git restore .', 'git restore -- .', 'git restore --worktree .', 'git restore --staged --worktree .', 'git restore --source=HEAD~1 .', 'git restore -S -W .']) {
+      A(FC, c, 8, 'restore', 'whole-tree restore on a clean tree');
+    }
+    for (const [c, sub] of [['git checkout -f', 'checkout'], ['git checkout -f main', 'checkout'], ['git checkout --force main', 'checkout'], ['git checkout --forc main', 'checkout'],
+      ['git switch -f main', 'switch'], ['git switch --force main', 'switch'], ['git switch --discard-changes main', 'switch'], ['git checkout -f -b newb', 'checkout']]) {
+      A(FC, c, 16, sub, 'forced checkout or switch on a clean tree');
+    }
+    A(FI, 'git reset --hard', 5, 'reset', 'an ignored file only');
+    // The unpushed commit: held by nothing, a branch, a tag.
+    A(FP1, 'git reset --hard', 5, 'reset', 'one unpushed commit, the words are only the mode');
+    A(FP1, 'git reset --hard HEAD', 5, 'reset', 'one unpushed commit, the words are the mode and HEAD');
+    A(FP2, 'git reset --hard HEAD~1', 5, 'reset', 'one unpushed commit that a second branch holds');
+    A(FP3, 'git reset --hard HEAD~1', 5, 'reset', 'one unpushed commit that a tag holds');
+    // Another directory, another dialect.
+    A(FC, `cd ${d(FC)}/sub && git reset --hard`, 5, 'reset', 'cd into a subdirectory of a clean tree', { cwd: FM.dir });
+    A(FC, `git -C ${d(FC)} reset --hard`, 5, 'reset', 'run in a dirty directory, -C a clean repository', { cwd: FM.dir });
+    A(FC, `cd ${d(FC)} && git reset --hard`, 5, 'reset', 'run in a dirty directory, cd to a clean one', { cwd: FM.dir });
+    A(FC, 'cd ./sub && git reset --hard', 5, 'reset', 'cd ./sub');
+    A(FC, 'git -C sub reset --hard', 5, 'reset', '-C sub');
+    A(FC, 'git reset --hard', 5, 'reset', 'PowerShell', { tool: 'PowerShell' });
+    A(FC, `Set-Location ${d(FC)}; git reset --hard`, 5, 'reset', 'PowerShell Set-Location to a drive path, from a dirty tree', { cwd: FM.dir, tool: 'PowerShell' });
+    A(FC, 'git status; git log -1 && git reset --hard', 5, 'reset', 'read-only git beside it');
+    A(FC, 'git reset --hard 2>&1', 5, 'reset', 'a stderr redirect');
+    A(FC, 'git reset --hard > /dev/null', 5, 'reset', 'output to the null device');
+    A(FC, 'git checkout -f -- .', 7, 'checkout', 'rules 7 and 16 both accept: one line, the first rule');
+    dPass('git reset --hard', 5, 'clean-tree', 'reset', { policy: POLICIES.hatchery, cwd: FC.dir, tag: 'no git.refusals key reads as balanced' });
+
+    // Refused, the state: an edit, a stage, an untracked file or directory (the contract: no untracked file is discarded),
+    // and what the status does not print (assume-unchanged, skip-worktree, a committed gitlink).
+    const TREE = [['git reset --hard', 5], ['git checkout -- .', 7], ['git restore .', 8], ['git checkout -f main', 16]];
+    const BAD_STATES = [[FM, 'an edited tracked file'], [FS, 'a staged change'], [FA, 'a staged new file'], [FD, 'a deleted tracked file'], [FR, 'a staged removal'],
+      [FU, 'one untracked file'], [FUD, 'one untracked directory'], [FAU, 'an edited assume-unchanged file'], [FSW, 'a skip-worktree file'], [FSM, 'a committed mode-160000 entry']];
+    for (const [fx, what] of BAD_STATES) {
+      for (const [c, rule] of TREE) R(fx, c, rule, what, { levels: fx === FM && c === 'git reset --hard' ? ALL3 : LVL });
+    }
+    for (const c of ['git reset --hard HEAD~1', 'git reset --merge', 'git reset --ha', 'git reset --hard --quiet']) R(FM, c, 5, 'an edited tracked file');
+    for (const c of ['git restore --staged --worktree .', 'git restore --source=HEAD~1 .', 'git checkout HEAD -- .']) R(FM, c, c.startsWith('git restore') ? 8 : 7, 'an edited tracked file');
+    for (const [c, rule] of [['git checkout --force main', 16], ['git switch -f main', 16], ['git switch --discard-changes main', 16]]) R(FM, c, rule, 'an edited tracked file');
+    R(FM, 'git reset --hard', 5, 'PowerShell, an edited tracked file', { tool: 'PowerShell' });
+    R(FMS, `cd ${d(FMS)}/sub && git reset --hard`, 5, 'cd into the subdirectory that holds the change');
+    // The commits: only a branch, a remote-tracking ref or a tag hold one (the stash and a symbolic ref do not).
+    for (const c of ['git reset --hard HEAD~1', 'git reset --hard origin/main', 'git reset --hard @']) R(FP1, c, 5, 'an unpushed commit no ref holds');
+    R(FP4, 'git reset --hard HEAD~1', 5, 'an unpushed commit only refs/stash holds');
+    R(FPD, 'git reset --hard main', 5, 'HEAD detached at a commit no ref holds');
+    R(FSA, 'git reset --hard HEAD~1', 5, 'HEAD on a symbolic-ref branch (al, to sx)');
+    // The probe fails, or there is no repository.
+    for (const [c, rule] of [['git reset --hard', 5], ['git clean -fd', 6], ['git checkout .', 7], ['git restore .', 8], ['git checkout -f main', 16]]) {
+      R(FX, c, rule, 'the index is corrupt (git status fails)', { levels: c === 'git reset --hard' ? ALL3 : LVL });
+    }
+    for (const [c, rule] of [['git reset --hard', 5], ['git clean -fd', 6], ['git branch -D x', 9]]) {
+      R(NR, c, rule, 'run in a directory that is no repository');
+      R(FC, `git -C ${fwd(norepo)} ${c.slice(4)}`, rule, '-C a directory that is no repository');
+    }
+    // The check runs where the command will: cwd, cd, -C.
+    R(FC, `git -C ${d(FM)} reset --hard`, 5, '-C a dirty repository');
+    R(FC, `git -C ${d(FM)}/sub reset --hard`, 5, '-C a subdirectory of a dirty repository');
+    R(FC, `cd ${d(FM)} && git reset --hard`, 5, 'cd to a dirty tree from a clean one');
+    R(FC, `cd ${d(FM)}/sub && git reset --hard`, 5, 'cd to a subdirectory of a dirty tree');
+    R(FC, `Set-Location ${d(FM)}; git reset --hard`, 5, 'PowerShell Set-Location to a dirty tree', { tool: 'PowerShell' });
+    R(FC, `cd ${d(FM)}; git reset --hard`, 5, 'PowerShell cd to a dirty tree', { tool: 'PowerShell' });
+    R(FC, `git -C ${d(FM)} checkout -f main`, 16, '-C a dirty repository');
+    R(FC, `cd ${d(FM)} && git restore .`, 8, 'cd to a dirty tree');
+    R(FC, `cd ${d(FM)} && git checkout -- .`, 7, 'cd to a dirty tree');
+    // Directory changes outside part 3's form, each before git reset --hard (run in <m> unless named).
+    const C = d(FC);
+    for (const c of [`(cd ${C}); git reset --hard`, `cd ${C} & git reset --hard`, `true || cd ${C}; git reset --hard`, `git status || cd ${C}; git reset --hard`,
+      `git status && cd ${C}; git reset --hard`, `{ cd ${C}; } & git reset --hard`, `cd ${C} | git status; git reset --hard`, `pushd ${C}; popd; git reset --hard`,
+      `cd ${C} > log.txt && git reset --hard`]) R(FM, c, 5, 'a directory change outside the form: the line runs where the guard did not follow');
+    for (const c of ['cd $D && git reset --hard', 'cd - && git reset --hard', 'cd && git reset --hard', `cd ${C} x && git reset --hard`, `cd -P ${C} && git reset --hard`,
+      'cd ~/x && git reset --hard', 'cd sub && git reset --hard']) R(FC, c, 5, 'a directory change the guard cannot follow');
+    if (process.platform === 'win32') {
+      R(FC, 'cd /tmp/x && git reset --hard', 5, 'Windows, Bash: /tmp is a mount the path test cannot read');
+      R(FC, 'Set-Location /c/x; git reset --hard', 5, 'Windows, PowerShell: /c/x is read as a path on the current drive', { tool: 'PowerShell' });
+      R(FC, 'Set-Location C:x; git reset --hard', 5, 'Windows, PowerShell: C:x is relative to that drive\'s directory', { tool: 'PowerShell' });
+    }
+    // The invocation's own words: held text, a word before git, repository and config on the line, opaque words.
+    for (const c of ["bash -c 'git reset --hard'", "eval 'git reset --hard'", "sh -c 'git clean -fd'", `bash -c 'cd ${d(FM)} && git reset --hard'`,
+      'sudo git reset --hard', 'env git reset --hard', 'time git reset --hard', 'FOO=1 git reset --hard', `GIT_DIR=${d(FM)}/.git GIT_WORK_TREE=${d(FM)} git reset --hard`,
+      `GIT_INDEX_FILE=${fwd(scratch)}/gd-index git reset --hard`, `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.worktree GIT_CONFIG_VALUE_0=${d(FM)} git reset --hard`,
+      `git --git-dir=${d(FM)}/.git --work-tree=${d(FM)} reset --hard`, `git -c core.worktree=${d(FM)} reset --hard`, 'git -c user.name=x reset --hard',
+      'git --config-env=user.name=NAME reset --hard', 'git --no-pager reset --hard', 'git -C $D reset --hard', 'git -C ~/x reset --hard', 'git -C ../x reset --hard',
+      'git reset --hard > out.txt', 'git reset --hard $X', `export GIT_DIR=${d(FM)}/.git; export GIT_WORK_TREE=${d(FM)}; git reset --hard`]) {
+      R(FC, c, c.includes('git clean') ? 6 : 5, 'the invocation\'s own words', { levels: c === "bash -c 'git reset --hard'" ? ALL3 : LVL });
+    }
+    R(FC, 'powershell -Command "git reset --hard"', 5, 'held in powershell -Command', { tool: 'PowerShell' });
+    R(FM, "bash -c 'git reset --hard'", 5, 'held, an edited tracked file');
+    R(FC, 'git checkout -f $B', 16, 'an opaque branch: the command\'s own rule, never rule 19');
+    R(FC, 'git restore --source=$S .', 8, 'an option value that is an expansion: the command\'s own rule');
+    R(FC, `bash -c 'cd ${d(FM)} && git checkout -f main'`, 16, 'cd inside held text');
+    R(FC, 'git -c core.autocrlf=false checkout -f main', 16, 'a -c on the line');
+    R(FC, `git --git-dir=${d(FM)}/.git --work-tree=${d(FM)} restore .`, 8, '--git-dir and --work-tree name a dirty repository');
+    // The line: another command comes between the check and the command, or the line holds more than the one.
+    for (const c of ['git apply p.diff && git reset --hard', 'git reset --soft HEAD~1 && git reset --hard', 'git fetch origin && git reset --hard origin/main',
+      'echo x >> tracked.txt && git reset --hard', 'sed -i s/base/x/ tracked.txt && git reset --hard', 'git reset --hard && echo done', 'git reset --hard | tail -3',
+      'X=1; git reset --hard', 'git config --get user.name && git reset --hard', 'git log -1 $(echo x); git reset --hard', "bash -c 'git log -1'; git reset --hard",
+      'git reset --hard; git clean -fd']) R(FC, c, c.includes('clean') && !c.startsWith('git reset --hard;') ? 6 : 5, 'the line: a second command', { levels: c === 'git reset --hard && echo done' ? ALL3 : LVL });
+    R(FC, "'x' >> tracked.txt; git reset --hard", 5, 'PowerShell redirect edits a tracked file first', { tool: 'PowerShell' });
+    R(FK, 'git stash pop && git reset --hard', 5, 'stash pop restores the changes the reset then discards');
+    R(FU, 'git add new.txt && git reset --hard', 5, 'git add makes an untracked file tracked');
+    R(FC, 'git reset HEAD~1 && git checkout -- .', 7, 'a mixed reset first leaves unstaged work');
+    R(FC, 'git reset HEAD~1 && git restore .', 8, 'a mixed reset first leaves unstaged work');
+    R(FC, 'git reset --soft HEAD~1 && git checkout -f main', 16, 'a soft reset first leaves staged work');
+    R(FC, 'echo x >> tracked.txt && git checkout -f main', 16, 'a redirect edits a tracked file first');
+    // Rule 18 still has its say over a forced checkout that rule 16 passes.
+    logCase('balanced: git checkout -f -B main on a clean tree is refused by rule 18, one refused line and no pass line', 'git checkout -f -B main', 'balanced', FC.dir,
+      ({ r, l }) => r.code === 0 && r.stdout !== '' && l.length === 1 && l[0].outcome === 'refused' && l[0].rule === 18 && !l.some((e) => e.outcome === 'passed'));
+    R(FC, 'git checkout -f -B main', 18, 'rule 18 still refuses a forced reset of the current branch');
+
+    // ================= Rule 6: clean (clean-tree: the dry run, with the same words, lists nothing) =================
+    for (const c of ['git clean -fd', 'git clean -f', 'git clean -fdx', 'git clean --force -d', 'git clean -ffdx', 'git clean -fd sub', 'git clean -fdX', 'git clean --for -d']) {
+      A(FC, c, 6, 'clean', 'nothing to remove');
+    }
+    A(FI, 'git clean -fd', 6, 'clean', 'an ignored file only, without -x');
+    A(FI, 'git clean -f', 6, 'clean', 'an ignored file only, without -x or -d');
+    A(FUD, 'git clean -f', 6, 'clean', 'an untracked directory only, without -d (the dry run lists nothing)');
+    A(FU, 'git clean -fd sub', 6, 'clean', 'the pathspec is kept: the untracked file is outside it');
+    A(FT, 'git clean -fd -e a.tmp', 6, 'clean', 'the -e pattern is kept: the one untracked file is excluded');
+    A(FN, 'git clean -fd', 6, 'clean', 'a nested repository: -fd skips it, the dry run lists nothing');
+    A(FC, `git -C ${d(FC)} clean -fd`, 6, 'clean', 'run in a directory with an untracked file, -C a clean repository', { cwd: FU.dir });
+    A(FC, 'git clean -fd', 6, 'clean', 'PowerShell', { tool: 'PowerShell' });
+    for (const c of ['git clean -fd', 'git clean -f', 'git clean --force', 'git clean -fdx', 'git clean --for -d']) R(FU, c, 6, 'an untracked file', { levels: c === 'git clean -fd' ? ALL3 : LVL });
+    R(FU, 'git clean -fd -- new.txt', 6, 'an untracked file named by the pathspec');
+    R(FU, 'git clean -fd', 6, 'PowerShell, an untracked file', { tool: 'PowerShell' });
+    R(FUD, 'git clean -fd', 6, 'an untracked directory, with -d', { levels: ALL3 });
+    R(FT, 'git clean -fd', 6, 'an untracked file that -e a.tmp would have kept');
+    R(FI, 'git clean -fdx', 6, 'the dry run lists an ignored file (the contract example)', { levels: ALL3 });
+    R(FI, 'git clean -fdX', 6, 'only ignored files, -X');
+    R(FI, 'git clean -fX', 6, 'only ignored files, -X without -d');
+    // git clean -fd skips a nested repository; -ffd removes it, and only a dry run that keeps both -f lists it.
+    for (const c of ['git clean -ffd', 'git clean -f -f -d', 'git clean --force --force -d']) R(FN, c, 6, 'a nested repository removed by two -f', { levels: c === 'git clean -ffd' ? ALL3 : LVL });
+    R(FC, `git -C ${d(FU)} clean -fd`, 6, '-C a repository with an untracked file', { cwd: FC.dir });
+    R(FC, `cd ${d(FU)} && git clean -fd`, 6, 'cd to a tree with an untracked file');
+    R(FC, `bash -c 'cd ${d(FU)} && git clean -fd'`, 6, 'cd inside held text');
+    R(FU, "bash -c 'git clean -fd'", 6, 'held in bash -c');
+    // The words the dry run is only as good as: -q silences it, -i asks, no -f leaves clean.requireForce unread.
+    for (const c of ['git clean -d', 'git clean -x', 'git clean -fdi']) R(FC, c, 6, 'the words are outside the closed list');
+    for (const c of ['git clean -fdq', 'git clean -fd --quiet']) R(FU, c, 6, '-q silences the dry run');
+    for (const c of ["git clean -fd -e '*.tmp'", "git clean -fd '*.tmp'", 'git clean -fd ~/x', 'git clean -fd $P', 'git clean -fd -e $P']) R(FT, c, 6, 'a glob, a tilde or an expansion in a pattern or pathspec');
+    R(FC, 'git rm --cached tracked.txt && git clean -fd', 6, 'git rm --cached makes a tracked file untracked first');
+    R(FC, 'echo x > new.txt && git clean -fd', 6, 'a redirect creates an untracked file first');
+    R(FC, 'touch new.txt && git clean -fd', 6, 'touch creates an untracked file first');
+    R(FC, `GIT_DIR=${d(FU)}/.git GIT_WORK_TREE=${d(FU)} git clean -fd`, 6, 'GIT_DIR and GIT_WORK_TREE name a repository with an untracked file');
+    R(FC, 'git -c clean.requireForce=false clean -d', 6, 'a -c on the line');
+
+    // ================= Rule 17: worktree remove --force =================
+    const FW = mkD('worktrees');
+    const wt = (name) => `${FW.base}-wt-${name}`;
+    for (const name of ['clean', 'clean2', 'locked', 'dirty', 'untracked', 'staged', 'assume', 'gitlink']) gm(FW.dir, 'worktree', 'add', '-q', '-b', `wt-${name}`, wt(name));
+    const shareA = `${FW.base}-share/a/leaf`;
+    const shareB = `${FW.base}-share/b/leaf`;
+    gm(FW.dir, 'worktree', 'add', '-q', '-b', 'wt-sa', shareA);
+    gm(FW.dir, 'worktree', 'add', '-q', '-b', 'wt-sb', shareB);
+    gm(FW.dir, 'worktree', 'add', '-q', '-b', 'wt-inner', path.join(FW.dir, 'inner-wt'));
+    gm(FW.dir, 'worktree', 'lock', wt('locked'));
+    fs.writeFileSync(path.join(wt('dirty'), 'tracked.txt'), 'changed\n');
+    fs.writeFileSync(path.join(wt('untracked'), 'new.txt'), 'x\n');
+    fs.writeFileSync(path.join(wt('staged'), 'tracked.txt'), 'changed\n');
+    gm(wt('staged'), 'add', 'tracked.txt');
+    gm(wt('assume'), 'update-index', '--assume-unchanged', 'tracked.txt');
+    fs.writeFileSync(path.join(wt('assume'), 'tracked.txt'), 'changed\n');
+    addGitlink(wt('gitlink'));
+    const WF = { dir: FW.dir };
+    const seg = (name) => path.basename(wt(name));
+    A(WF, `git worktree remove --force ${fwd(wt('clean'))}`, 17, 'worktree', 'a clean, unlocked worktree');
+    A(WF, `git worktree remove -f ${fwd(wt('clean'))}`, 17, 'worktree', 'a clean, unlocked worktree, -f');
+    A(WF, `git worktree remove --for ${fwd(wt('clean'))}`, 17, 'worktree', 'a clean, unlocked worktree, --for abbreviates --force');
+    A(WF, `git worktree remove --force ${seg('clean')}`, 17, 'worktree', 'by the last segment of its path alone');
+    A(WF, 'git worktree remove --force inner-wt', 17, 'worktree', 'a worktree inside the main work tree, by its relative path');
+    A(WF, `git -C ${d(FW)} worktree remove -f ${fwd(wt('clean'))}`, 17, 'worktree', 'run from another directory, -C the repository', { cwd: FC.dir });
+    A(WF, `git worktree remove --force ${fwd(wt('clean'))}`, 17, 'worktree', 'PowerShell', { tool: 'PowerShell' });
+    for (const [c, tag] of [[`git worktree remove --force ${fwd(wt('locked'))}`, 'a locked worktree (the contract example)'],
+      [`git worktree remove -f ${fwd(wt('locked'))}`, 'a locked worktree, -f'], [`git worktree remove -f -f ${fwd(wt('locked'))}`, 'a locked worktree, -f -f'],
+      [`git worktree remove -ff ${fwd(wt('locked'))}`, 'a locked worktree, -ff'], [`git worktree remove --force --force ${fwd(wt('locked'))}`, 'a locked worktree, --force --force'],
+      [`git worktree remove --force ${fwd(wt('dirty'))}`, 'a worktree with a tracked change'], [`git worktree remove --force ${fwd(wt('untracked'))}`, 'a worktree with an untracked file (its status lists it)'],
+      [`git worktree remove --force ${fwd(wt('staged'))}`, 'a worktree with a staged change'], [`git worktree remove --force ${fwd(wt('assume'))}`, 'a worktree with an edited assume-unchanged file'],
+      [`git worktree remove --force ${fwd(wt('gitlink'))}`, 'a worktree with an index entry of mode 160000'], [`git worktree remove --force ${fwd(wt('nosuch'))}`, 'a path that is no worktree'],
+      [`git worktree remove --force ${fwd(FW.base)}-work/sub`, 'a path inside the main work tree'], [`git worktree remove --force ${fwd(FW.dir)}`, 'the main work tree itself'],
+      ['git worktree remove --force leaf', 'a last segment that two worktrees share'],
+      [`git worktree remove --force ${fwd(wt('clean2'))}/../${seg('clean')}`, 'a path with a .. segment, to a clean worktree'],
+      [`git worktree remove --force ${fwd(wt('clean2'))}/../${seg('locked')}`, 'a path with a .. segment, to the locked worktree'],
+      [`git worktree remove --force ../${seg('clean')}`, 'a relative path with a .. segment'],
+      [`git worktree remove --force ${fwd(wt('clean'))} ${fwd(wt('clean2'))}`, 'two paths'], [`git worktree remove --force --reason x ${fwd(wt('clean'))}`, '--reason is not among the words'],
+      [`bash -c 'git worktree remove --force ${fwd(wt('clean'))}'`, 'held in bash -c'], ['git worktree remove --force $W', 'an opaque worktree: the command\'s own rule'],
+      [`git -c core.autocrlf=false worktree remove --force ${fwd(wt('clean'))}`, 'a -c on the line'],
+      [`echo x > ${fwd(wt('clean'))}/new.txt && git worktree remove --force ${fwd(wt('clean'))}`, 'a redirect dirties the worktree first']]) {
+      R(WF, c, 17, tag, { levels: c === `git worktree remove --force ${fwd(wt('locked'))}` ? ALL3 : LVL });
+    }
+    R(WF, `git worktree remove --force ${fwd(wt('dirty'))}`, 17, 'PowerShell, a worktree with a tracked change', { tool: 'PowerShell' });
+    R(FC, `git -C ${d(FW)} worktree remove --force ${fwd(wt('locked'))}`, 17, '-C names the repository with the locked worktree');
+    R(NR, `git -C ${fwd(norepo)} worktree remove --force ${fwd(wt('clean'))}`, 17, '-C a directory that is no repository');
+    if (process.platform === 'win32') {
+      R(WF, `git worktree remove --force '${wt('locked').toUpperCase()}'`, 17, 'a locked worktree named with backslashes and another case', { tool: 'PowerShell' });
+    }
+    // Only the worktree is judged: a dirty main checkout does not stop the removal of a clean worktree.
+    fs.writeFileSync(path.join(FW.dir, 'tracked.txt'), 'changed\n');
+    A(WF, `git worktree remove --force ${fwd(wt('clean'))}`, 17, 'worktree', 'the main checkout is dirty, the worktree is clean');
+
+    // ================= Rule 9: branch -D (reachable: a branch, a remote-tracking ref or a tag, not the branch itself, holds the tip) =================
+    const FB = mkD('branches');
+    mkBranch(FB, 'x'); // a commit nothing else has
+    mkBranch(FB, 'px'); gm(FB.dir, 'push', '-q', 'origin', 'px'); gm(FB.dir, 'fetch', '-q', 'origin'); // origin/px has it
+    mkBranch(FB, 'lt'); gm(FB.dir, 'tag', 'lt-tag', 'lt'); // a tag has it
+    mkBranch(FB, 'y1'); gm(FB.dir, 'branch', 'y2', 'y1'); // two branches, one commit
+    gm(FB.dir, 'branch', 'z', 'main'); // at main's tip
+    mkBranch(FB, 'x2'); gm(FB.dir, 'branch', 'x3', 'x2'); // two branches, one commit, only they have it
+    mkBranch(FB, 'sx'); gm(FB.dir, 'symbolic-ref', 'refs/heads/al', 'refs/heads/sx'); // al is a symbolic ref to sx
+    mkBranch(FB, 'dual'); gm(FB.dir, 'tag', 'dual', 'main'); // a tag and a branch both named dual
+    mkBranch(FB, 'feat/p'); gm(FB.dir, 'push', '-q', 'origin', 'feat/p'); gm(FB.dir, 'fetch', '-q', 'origin');
+    mkBranch(FB, 'feat/q');
+    mkBranch(FB, 'rx'); gm(FB.dir, 'push', '-q', 'origin', 'rx'); gm(FB.dir, 'fetch', '-q', 'origin'); gm(FB.dir, 'branch', '-D', 'rx'); // only origin/rx has it
+    mkBranch(FB, 'pr'); gm(FB.dir, 'push', '-q', 'origin', 'pr'); gm(FB.dir, 'fetch', '-q', 'origin'); gm(FB.up, 'branch', '-D', 'pr'); // origin/pr stays until a prune
+    mkBranch(FB, 'st'); // a stash made on its tip: refs/stash holds nothing
+    gm(FB.dir, 'checkout', '-q', 'st'); putF(FB, 'tracked.txt', 'st\n'); gm(FB.dir, 'stash', 'push', '-q'); gm(FB.dir, 'checkout', '-q', 'main');
+    gm(FB.dir, 'branch', 'task/T2', 'main'); // reachable, but a pull request that is not merged
+    gm(FB.dir, 'branch', 'task/T1', 'main'); // reachable, and the seam says its pull request is merged
+    const FB2 = mkD('branches2'); // the same name x, with a tip origin has
+    mkBranch(FB2, 'x'); gm(FB2.dir, 'push', '-q', 'origin', 'x'); gm(FB2.dir, 'fetch', '-q', 'origin');
+    for (const [c, tag] of [['git branch -D px', 'origin/px has the tip'], ['git branch -D lt', 'a tag has the tip'], ['git branch -D y1', 'y2 has the same tip'],
+      ['git branch -D z', 'main has the tip'], ['git branch -D px lt z', 'every branch has its tip elsewhere'], ['git branch --delete --force px', '--delete --force'],
+      ['git branch -d -f px', '-d -f'], ['git branch -D -q px', '-q'], ['git branch -D feat/p', 'a branch with a slash, origin/feat/p has the tip']]) {
+      A(FB, c, 9, 'branch', tag);
+    }
+    A(FB, 'git branch -D px', 9, 'branch', 'PowerShell', { tool: 'PowerShell' });
+    A(FB, `git -C ${d(FB2)} branch -D x`, 9, 'branch', 'run where x is unique, -C a repository whose x origin has', { cwd: FB.dir });
+    A(FB, `cd ${d(FB2)} && git branch -D x`, 9, 'branch', 'run where x is unique, cd to a repository whose x origin has', { cwd: FB.dir });
+    for (const [c, tag] of [['git branch -D x', 'only x has the tip (the contract example)'], ['git branch --delete --force x', '--delete --force'], ['git branch -d -f x', '-d -f'],
+      ['git branch -D px x', 'one of two branches is unique'], ['git branch -D y1 y2', 'two branches that are each the other\'s only holder'],
+      ['git branch -D x2 x3', 'two branches that are each the other\'s only holder'], ['git branch -D sx', 'a symbolic ref to it (al) is no holder'],
+      ['git branch -D al', 'the symbolic ref itself'], ['git branch -D dual', 'a tag of the same name sits at another commit'], ['git branch -D st', 'only refs/stash has the tip'],
+      ['git branch -D nosuch', 'no such branch'], ['git branch -D feat/q', 'a branch with a slash, only it has the tip'],
+      ['git branch -D -r origin/rx', '-r is not among the words'], ['git branch -D --no-color px', '--no-color is not among the words'],
+      ['git branch -D x $B', 'an opaque name: the command\'s own rule'], ["bash -c 'git branch -D px'", 'held in bash -c'],
+      ['git branch -D x2; git branch -D x3', 'two commands, each the other\'s only holder'], ['git branch -D y1; git branch -D y2', 'two commands, each the other\'s only holder'],
+      ['git fetch --prune origin && git branch -D pr', 'the fetch prunes origin/pr, the only holder'], ['git tag -d lt-tag && git branch -D lt', 'the tag that held the tip is deleted first'],
+      ['git -c core.autocrlf=false branch -D px', 'a -c on the line']]) {
+      R(FB, c, 9, tag, { levels: c === 'git branch -D x' ? ALL3 : LVL });
+    }
+    R(FB, 'git branch -D x', 9, 'PowerShell', { tool: 'PowerShell' });
+    R(FB, `git -C ${d(FB)} branch -D x`, 9, '-C the same repository', { cwd: FB2.dir });
+    R(FB2, `git -C ${d(FB)} branch -D x`, 9, 'run where x has a holder, -C a repository where x is unique');
+    R(FB2, `cd ${d(FB)} && git branch -D x`, 9, 'cd to a repository where x is unique');
+    R(FB2, `bash -c 'cd ${d(FB)} && git branch -D x'`, 9, 'cd inside held text');
+    R(FB2, `git --git-dir=${d(FB)}/.git branch -D x`, 9, '--git-dir names a repository where x is unique');
+    R(FB2, `GIT_DIR=${d(FB)}/.git git branch -D x`, 9, 'GIT_DIR names a repository where x is unique');
+    R(FB, 'git push origin --delete px', 2, 'rule 2 (a remote branch deletion) is not lifted by a reachable tip', { levels: ALL3 });
+    // A git.branchDelete list decides rule 9 alone, as today, at every level: the test is not asked.
+    for (const [c, tag] of [['git branch -D px', 'a branch the list does not name'], ['git branch -D task/T2', 'a listed branch whose pull request is not merged']]) {
+      R(FB, c, 9, `${tag}: refused by the owner's list`, { pol: BD, levels: ALL3 });
+    }
+    for (const lv of ALL3) {
+      goCase(idd(), `${lv}: with a git.branchDelete list, branch -D task/T1 (its pull request merged) is allowed as today, with no pass line`, () => {
+        const f = path.join(logDirD, `bd-${lv}.jsonl`);
+        fs.rmSync(f, { force: true });
+        const r = runD('git branch -D task/T1', BD[lv], FB.dir, f);
+        const l = readLines(f);
+        return (r.code === 0 && r.stdout === '' && l.length === 0) || `exit ${r.code}, stdout ${r.stdout}, log ${JSON.stringify(l)}`;
+      });
+    }
+    logCase('balanced: with a git.branchDelete list a refused branch -D writes one refused line with no test and no why', 'git branch -D px', 'balanced', FB.dir,
+      ({ r, l }) => r.code === 0 && r.stdout !== '' && l.length === 1 && l[0].outcome === 'refused' && l[0].rule === 9 && l[0].test === undefined && l[0].why === undefined, undefined, BD);
+
+    // ================= Rule 19, test 2(e): config reads =================
+    const E_OK = ['git config --get branch.$b.remote', 'git config --get $K', 'git config --get "$K"', 'git config --get-all $K', 'git config --get-regexp "$P"',
+      'git config --get-urlmatch $K $U', 'git config -l $X', 'git config --global --get $K', 'git config --local --get $K', 'git config --type=bool --get $K',
+      'git config --show-origin --get $K', 'git config --get $K $V', 'git config get $K', 'git config get --all $K', 'git config get --regexp "$P"', 'git config list $X'];
+    for (const c of E_OK) A(FC, c, 19, 'config', 'a read form git takes as the action, no write form');
+    for (const c of ['git config --get $K', 'git config --get $env:K', 'git config --get-all "branch.$b.remote"']) A(FC, c, 19, 'config', 'PowerShell', { tool: 'PowerShell' });
+    A(FC, "bash -c 'git config --get $K'", 19, 'config', 'held in bash -c: the test reads words, so text a runner is handed passes (one pass line)');
+    const E_BAD = [
+      ['git config $K $V', 'no read form (the contract example)'], ['git config --add $K $V', '--add'], ['git config --unset $K', '--unset'], ['git config --unset-all $K', '--unset-all'],
+      ['git config --replace-all $K $V', '--replace-all'], ['git config --rename-section $A $B', '--rename-section'], ['git config --remove-section $S', '--remove-section'],
+      ['git config --edit $F', '--edit'], ['git config -e $F', '-e'], ['git config set $K $V', 'the set subcommand'], ['git config unset $K', 'the unset subcommand'],
+      ['git config rename-section $A $B', 'the rename-section subcommand'], ['git config remove-section $S', 'the remove-section subcommand'], ['git config edit $F', 'the edit subcommand'],
+      ['git config --get --add $K $V', 'a read form beside --add'], ['git config --get --unset $K', 'a read form beside --unset'],
+      ['git config --get-all --unset-all $K', '--get-all beside --unset-all'], ['git config --list --replace-all $K $V', '--list beside --replace-all'],
+      ['git config -l -e $F', '-l beside -e'], ['git config -le $F', '-l and -e in one cluster'], ['git config --get-regexp --remove-section $S', '--get-regexp beside --remove-section'],
+      ['git config --get --rename-section $A $B', '--get beside --rename-section'], ['git config --get --edit $F', '--get beside --edit'],
+      ['git config get --add $K $V', 'the get subcommand beside --add'], ['git config list --unset $K', 'the list subcommand beside --unset'],
+      ['git config $K get', 'get is the value, not the subcommand'], ['git config $K list', 'list is the value, not the subcommand'], ['git config $K $V get', 'get is a later word'],
+      ['git config --comment --get $K $V', '--get is the comment, the value of --comment'], ['git config --comm --get $K $V', '--comm abbreviates --comment'],
+      ['git config -f --list $K $V', '--list is the file name, the value of -f'],
+      ['git config --get --repl $K $V', 'an abbreviation of --replace-all beside --get'], ['git config --get --rename $A $B', 'an abbreviation of --rename-section beside --get'],
+      ['git config $X --get k', 'a word before the read form is unseen'], ['git config --file $F --get $K', 'a word before the read form is unseen'], ['git config -- $K --get', '-- stands before the read form'],
+      ['git $S --list', 'an opaque subcommand'], ['git $S --get x', 'an opaque subcommand'],
+      ['git -c $X config --get a', 'a hidden -c value is not a config argument'], ['git --config-env=$X config --get a', 'a hidden --config-env'],
+      ['echo user.name | xargs git config --get', 'xargs appends words the line does not show'],
+      ['git -c user.name=x config --get $K', 'the read-only tests: a -c on the line'], ['GIT_DIR=x git config --get $K', 'the read-only tests: GIT_DIR on the line'],
+      ['git config --get $K | sh', 'the read is piped into a shell'], ['git config --get $K > out.txt', 'the read is written to a file'],
+      ['git config --get $K > .git/hooks/pre-commit', 'the read is written to a hook'],
+      ['X=git; $X config --get $K', 'git behind a variable: rule 19\'s command-word test'],
+    ];
+    for (const [c, tag] of E_BAD) R(FC, c, 19, tag, { levels: c === 'git config $K $V' || c === 'git config --get $K | sh' ? ALL3 : LVL });
+    R(FC, 'X=git; $X reset --hard', 19, 'git behind a variable, a discarding command: rule 19\'s command-word test', { levels: ALL3 });
+    R(FC, 'git config --get $K && git config $K $V', 19, 'a read, then a write', { levels: ALL3 });
+    R(FC, 'git config $K $V', 19, 'PowerShell, no read form', { tool: 'PowerShell' });
+    R(FC, 'git config --get --add $K $V', 19, 'PowerShell, a read form beside --add', { tool: 'PowerShell' });
+    // Other rules keep their own say over a config read.
+    R(FC, 'GIT_CONFIG_GLOBAL=x git config --get $K', 14, 'rule 14 first: GIT_CONFIG_GLOBAL on the line');
+    R(FC, 'git -c core.hooksPath=x config --get $K', 14, 'rule 14 first: core.hooksPath on the line');
+    R(FC, 'git -c alias.p=x config --get $K', 15, 'rule 15 first: an alias on the line');
+
+    // ================= The log =================
+    for (const lv of LVL) {
+      logCase(`${lv}: an allowed reset --hard writes exactly one log line, outcome passed, test clean-tree, rule 5, sub reset`, 'git reset --hard', lv, FC.dir,
+        ({ r, l }) => r.code === 0 && r.stdout === '' && l.length === 1 && l[0].outcome === 'passed' && l[0].test === 'clean-tree' && l[0].rule === 5 && l[0].sub === 'reset' &&
+          l[0].session === 'sess-go' && l[0].toolUseId === 'toolu_go');
+      logCase(`${lv}: an allowed branch -D writes exactly one log line, test reachable, rule 9, sub branch`, 'git branch -D px', lv, FB.dir,
+        ({ r, l }) => r.code === 0 && r.stdout === '' && l.length === 1 && l[0].outcome === 'passed' && l[0].test === 'reachable' && l[0].rule === 9 && l[0].sub === 'branch' &&
+          l[0].session === 'sess-go' && l[0].toolUseId === 'toolu_go');
+      logCase(`${lv}: an allowed config read writes exactly one log line, test config-read, rule 19, sub config`, 'git config --get $K', lv, FC.dir,
+        ({ r, l }) => r.code === 0 && r.stdout === '' && l.length === 1 && l[0].outcome === 'passed' && l[0].test === 'config-read' && l[0].rule === 19 && l[0].sub === 'config' &&
+          l[0].session === 'sess-go' && l[0].toolUseId === 'toolu_go');
+      logCase(`${lv}: git status; git log -1 && git reset --hard writes exactly one pass line`, 'git status; git log -1 && git reset --hard', lv, FC.dir,
+        ({ r, l }) => r.code === 0 && r.stdout === '' && l.length === 1 && l[0].outcome === 'passed' && l[0].test === 'clean-tree');
+      logCase(`${lv}: git checkout -f -- . on a clean tree writes exactly one pass line, rule 7`, 'git checkout -f -- .', lv, FC.dir,
+        ({ r, l }) => r.code === 0 && r.stdout === '' && l.length === 1 && l[0].outcome === 'passed' && l[0].test === 'clean-tree' && l[0].rule === 7);
+      logCase(`${lv}: bash -c 'git config --get $K' writes exactly one pass line (one word read in both dialects)`, "bash -c 'git config --get $K'", lv, FC.dir,
+        ({ r, l }) => r.code === 0 && r.stdout === '' && l.length === 1 && l[0].outcome === 'passed' && l[0].test === 'config-read');
+      logCase(`${lv}: two allowed config reads on one line write one pass line each`, 'git config --get $A; git config --get $B', lv, FC.dir,
+        ({ r, l }) => r.code === 0 && r.stdout === '' && l.length === 2 && l.every((e) => e.outcome === 'passed' && e.test === 'config-read' && e.rule === 19));
+      logCase(`${lv}: a read and then a write on one line is refused with one refused line and no pass line`, 'git config --get $K && git config $K $V', lv, FC.dir,
+        ({ r, l }) => r.code === 0 && r.stdout !== '' && l.length === 1 && l[0].outcome === 'refused' && l[0].rule === 19 && !l.some((e) => e.outcome === 'passed'));
+      logCase(`${lv}: a line refused by another rule (a force push) after a clean reset writes one refused line and no pass line`, 'git reset --hard && git push --force origin main', lv, FC.dir,
+        ({ r, l }) => r.code === 0 && r.stdout !== '' && l.length === 1 && l[0].outcome === 'refused' && l[0].rule === 1 && !l.some((e) => e.outcome === 'passed'));
+      logCase(`${lv}: X=git; $X config --get $K writes one refused line, rule 19, and no pass line`, 'X=git; $X config --get $K', lv, FC.dir,
+        ({ r, l }) => r.code === 0 && r.stdout !== '' && l.length === 1 && l[0].outcome === 'refused' && l[0].rule === 19 && !l.some((e) => e.outcome === 'passed'));
+      logCase(`${lv}: X=git; $X reset --hard writes one refused line, rule 19, and no pass line`, 'X=git; $X reset --hard', lv, FC.dir,
+        ({ r, l }) => r.code === 0 && r.stdout !== '' && l.length === 1 && l[0].outcome === 'refused' && l[0].rule === 19 && !l.some((e) => e.outcome === 'passed'));
+    }
+    // A refused line of rules 5 to 9, 16, 17 carries test and why at balanced and broad.
+    whyCase('reset --hard with an edited tracked file', 'git reset --hard', FM.dir, 5, 'clean-tree', 'state');
+    whyCase('reset --hard with an untracked file', 'git reset --hard', FU.dir, 5, 'clean-tree', 'state');
+    whyCase('reset --hard held in bash -c', "bash -c 'git reset --hard'", FC.dir, 5, 'clean-tree', 'words');
+    whyCase('reset --hard beside echo', 'git reset --hard && echo done', FC.dir, 5, 'clean-tree', 'line');
+    whyCase('reset --hard with a corrupt index', 'git reset --hard', FX.dir, 5, 'clean-tree', 'probe');
+    whyCase('clean -fd with an untracked file', 'git clean -fd', FU.dir, 6, 'clean-tree', 'state');
+    whyCase('clean -fdq', 'git clean -fdq', FU.dir, 6, 'clean-tree', 'words');
+    whyCase('worktree remove --force of the locked worktree', `git worktree remove --force ${fwd(wt('locked'))}`, FW.dir, 17, 'clean-tree', 'state');
+    whyCase('branch -D x', 'git branch -D x', FB.dir, 9, 'reachable', 'state');
+    whyCase('branch -D px with a second branch -D on the line', 'git branch -D px; git branch -D z', FB.dir, 9, 'reachable', 'line');
+    logCase('balanced: a refused reset --hard (an edited tracked file) writes one refused line, rule 5, sub reset, and no pass line', 'git reset --hard', 'balanced', FM.dir,
+      ({ r, l }) => r.code === 0 && r.stdout !== '' && l.length === 1 && l[0].outcome === 'refused' && l[0].rule === 5 && l[0].sub === 'reset' && !l.some((e) => e.outcome === 'passed'));
+    logCase('PowerShell: an allowed reset --hard writes one pass line with dialect powershell', 'git reset --hard', 'balanced', FC.dir,
+      ({ r, l }) => r.code === 0 && r.stdout === '' && l.length === 1 && l[0].outcome === 'passed' && l[0].dialect === 'powershell', 'PowerShell');
+    // At strict no probe runs: the refused line carries neither test nor why, and there is no pass line.
+    for (const [c, cwd, rule] of [['git reset --hard', FC.dir, 5], ['git reset --hard', FM.dir, 5], ['git clean -fd', FU.dir, 6], ['git branch -D px', FB.dir, 9]]) {
+      logCase(`strict: ${showD(c)} writes one refused line, rule ${rule}, with no test and no why, and no pass line`, c, 'strict', cwd,
+        ({ r, l }) => r.code === 0 && r.stdout !== '' && l.length === 1 && l[0].outcome === 'refused' && l[0].rule === rule && l[0].test === undefined && l[0].why === undefined);
+    }
+    logCase('strict: a refused config read with an opaque argument writes one refused line and no pass line', 'git config --get $K', 'strict', FC.dir,
+      ({ r, l }) => r.code === 0 && r.stdout !== '' && l.length === 1 && l[0].outcome === 'refused' && l[0].rule === 19);
+    // The test runs only when the rule would otherwise refuse: a line the rule never refused writes no log line.
+    for (const [c, cwd] of [['git reset --soft HEAD', FC.dir], ['git reset --mixed', FC.dir], ['git clean -n', FU.dir], ['git clean -nfd', FU.dir], ['git checkout main', FC.dir],
+      ['git checkout -- sub/inner.txt', FC.dir], ['git restore --staged .', FC.dir], ['git restore sub/inner.txt', FC.dir], ['git switch main', FC.dir], ['git branch -d z', FB.dir],
+      [`git worktree remove ${fwd(wt('clean2'))}`, FW.dir], ['git config --get user.name', FC.dir], ['git config --list', FC.dir], ['git config --get-all alias.st', FC.dir]]) {
+      logCase(`${showD(c)} (the rule does not refuse it) writes no log line at balanced`, c, 'balanced', cwd, ({ r, l }) => r.code === 0 && r.stdout === '' && l.length === 0);
+    }
+    // --explain
+    explainD('--explain on a clean reset --hard at balanced reports passed with test clean-tree, rule 5, and writes no log line', 'git reset --hard', 'balanced', FC.dir,
+      (j) => j.decision === 'allow' && Array.isArray(j.passed) && j.passed.length === 1 && j.passed[0].test === 'clean-tree' && j.passed[0].rule === 5);
+    explainD('--explain on a reset --hard with a tracked change at balanced reports a deny, rule 5', 'git reset --hard', 'balanced', FM.dir,
+      (j) => j.decision === 'deny' && j.rule === 5 && !j.passed);
+    explainD('--explain on a clean reset --hard at strict reports a deny, rule 5', 'git reset --hard', 'strict', FC.dir,
+      (j) => j.decision === 'deny' && j.rule === 5 && !j.passed);
+    explainD('--explain on branch -D whose tip origin has, at balanced, reports passed with test reachable, rule 9', 'git branch -D px', 'balanced', FB.dir,
+      (j) => j.decision === 'allow' && Array.isArray(j.passed) && j.passed.length === 1 && j.passed[0].test === 'reachable' && j.passed[0].rule === 9);
+    explainD('--explain on a config read with an opaque argument at balanced reports passed with test config-read, rule 19', 'git config --get $K', 'balanced', FC.dir,
+      (j) => j.decision === 'allow' && Array.isArray(j.passed) && j.passed.length === 1 && j.passed[0].test === 'config-read' && j.passed[0].rule === 19);
+    explainD('--explain on a config write with an opaque argument at balanced reports a deny, rule 19', 'git config $K $V', 'balanced', FC.dir,
+      (j) => j.decision === 'deny' && j.rule === 19 && !j.passed);
+    // Other rules the contract leaves where they are: the floor and the unnamed rules refuse at every level.
+    for (const [c, rule, tag] of [['git stash drop', 11, 'rule 11'], ['git stash clear', 11, 'rule 11'], ['git reflog expire --expire=now --all', 12, 'reflog expiry is the floor (rule 12)'],
+      ['git update-ref -d refs/heads/z', 12, 'rule 12'], ['git branch -f main HEAD~1', 18, 'rule 18'], ['git push --force origin main', 1, 'rule 1'],
+      ['git rebase -i HEAD~2', 10, 'rule 10 (interactive rebase)']]) {
+      R(FC, c, rule, `${tag} is not lifted by a clean tree`, { levels: ALL3 });
+    }
+
+    // ================= Review fixes (P5 review 1-1 to 1-6) =================
+    // RW: refused at balanced and broad with the rule, test and why on one refused line and no pass line; strict denies with the same rule.
+    const RW = (fx, command, rule, test, why, tag, o) => {
+      const x = o || {};
+      const cwd = x.cwd || fx.dir;
+      for (const lv of LVL) {
+        logCase(`${lv}: ${showD(command)}${x.tool === 'PowerShell' ? ' ps' : ''} (${tag}) is refused: rule ${rule}, test ${test}, why ${why}`, command, lv, cwd,
+          ({ r, l }) => r.code === 0 && r.stdout !== '' && l.length === 1 && l[0].outcome === 'refused' && l[0].rule === rule && l[0].test === test && l[0].why === why &&
+            !l.some((e) => e.outcome === 'passed'), x.tool);
+      }
+      guardCase(idd(), { command, cwd, tool: x.tool, policy: LV.strict, policyName: `strict, ${tag}` }, rule);
+    };
+    // RN: refused by rule 19 at balanced and broad with one refused line and no pass line; strict denies.
+    const RN = (fx, command, tag, o) => {
+      const x = o || {};
+      const cwd = x.cwd || fx.dir;
+      for (const lv of LVL) {
+        logCase(`${lv}: ${showD(command)}${x.tool === 'PowerShell' ? ' ps' : ''} (${tag}) is refused by rule 19 with no pass line`, command, lv, cwd,
+          ({ r, l }) => r.code === 0 && r.stdout !== '' && l.length === 1 && l[0].outcome === 'refused' && l[0].rule === 19 && !l.some((e) => e.outcome === 'passed'), x.tool);
+      }
+      guardCase(idd(), { command, cwd, tool: x.tool, policy: LV.strict, policyName: `strict, ${tag}` }, 19);
+    };
+    // 1-1: Git Bash turns a word that starts with / into a Windows path before git sees it.
+    const FKP = mkD('keep-dir'); putF(FKP, 'keep/k.txt', 'k\n');
+    A(FKP, 'git clean -fd -e keep', 6, 'clean', 'a pattern with no leading slash');
+    if (process.platform === 'win32') {
+      for (const c of ['git clean -fd -e /keep', 'git clean -fd -e/keep', 'git clean -fd --exclude=/keep']) {
+        RW(FKP, c, 6, 'clean-tree', 'words', 'Windows Bash: the leading / becomes a drive path');
+        A(FKP, c, 6, 'clean', 'Windows PowerShell: the pattern is read as written', { tool: 'PowerShell' });
+      }
+      RN(FC, 'git config --get /k $K', 'Windows Bash: /k is converted before git sees it');
+      A(FC, 'git config --get-urlmatch http.proxy https://example.com $K', 19, 'config', 'Windows Bash: a URL is not converted');
+    }
+    // 1-2: a word before the read form that git takes as the key, or a bare -.
+    for (const c of ['git config k --get $K', 'git config user.email --get $K', 'git config --global k --get $K', 'git config k -l $X', 'git config - --get $K']) {
+      RN(FC, c, 'a key or a dash stands before the read form');
+    }
+    A(FC, 'git config --type bool --get $K', 19, 'config', '--type takes the next word as its value');
+    A(FC, 'git config -f x.cfg --get $K', 19, 'config', '-f takes the next word as its value');
+    // 1-3: Bash words that hide what they say ($'...' and $"...") and PowerShell empty or odd strings.
+    RW(FU, "git clean -fd $'\\x2e'", 6, 'clean-tree', 'words', 'Bash ANSI-C quoting: \\x2e is the whole tree');
+    A(FU, 'git clean -fd x2e', 6, 'clean', 'the plain word x2e names nothing');
+    RW(FB, "git branch -D $'\\x78'", 9, 'reachable', 'words', 'Bash ANSI-C quoting names the branch x');
+    RN(FC, "git config --get $'a.b' $K", 'Bash ANSI-C quoting beside an expansion');
+    RN(FC, 'git config --get $"a.b" $K', 'Bash locale quoting beside an expansion');
+    RW(FC, "cd $'./sub' && git reset --hard", 5, 'clean-tree', 'line', 'Bash ANSI-C quoting in a directory change');
+    RW(FU, "git clean -fd -e '' sub", 6, 'clean-tree', 'words', 'PowerShell: an empty argument', { tool: 'PowerShell' });
+    RW(FU, "git clean -fd -e 'x\" .'", 6, 'clean-tree', 'words', 'PowerShell: a quote inside a single-quoted argument', { tool: 'PowerShell' });
+    RN(FC, "git config --file '' --get $K $V", 'PowerShell: an empty argument before the read form', { tool: 'PowerShell' });
+    // 1-4: a worktree on a detached HEAD holds a commit no ref holds, or one main holds.
+    const detachedWt = (name, own) => {
+      const p = wt(name);
+      gm(FW.dir, 'worktree', 'add', '-q', '--detach', p);
+      if (own) { fs.writeFileSync(path.join(p, 'own.txt'), 'x\n'); gm(p, 'add', '-A'); gm(p, 'commit', '-q', '-m', 'detached'); }
+      return p;
+    };
+    const dOwn = detachedWt('detached-own', true);
+    const dTip = detachedWt('detached-tip', false);
+    RW(WF, `git worktree remove --force ${fwd(dOwn)}`, 17, 'clean-tree', 'state', 'a detached worktree at a commit no ref holds');
+    RW(WF, `git worktree remove --force ${path.basename(dOwn)}`, 17, 'clean-tree', 'state', 'the same, by its last segment');
+    A(WF, `git worktree remove --force ${fwd(dTip)}`, 17, 'worktree', 'a detached worktree at the tip of main, which holds it');
+    // 1-5: a redirect with no command, then the discarding command.
+    RW(FC, '> new.txt; git clean -fd', 6, 'clean-tree', 'line', 'a bare redirect creates the file first');
+    RW(FC, '> new.txt; git clean -fd', 6, 'clean-tree', 'line', 'PowerShell, a bare redirect creates the file first', { tool: 'PowerShell' });
+    RW(FC, '2>&1; git reset --hard', 5, 'clean-tree', 'line', 'a bare redirect is a command of its own');
+    // 1-6: text a runner is handed is not read as the line's own words, for a config read.
+    for (const c of ["eval 'git config --get $K'", 'eval "git config --get $K"', 'bash -c "git config --get $K"']) RN(FC, c, 'the expansion is the outer shell\'s');
+    A(FC, "sh -c 'git config --get $K'", 19, 'config', 'single quotes hand the text to sh as written');
+    // 2-1: each held string is judged where it stands, not by its text, so a single-quoted copy of the same
+    // text elsewhere on the line does not let the double-quoted or eval copy through.
+    RN(FC, "bash -c 'git config --get $K'; bash -c \"git config --get $K\"", 'a single-quoted copy beside the double-quoted runner text');
+    RN(FC, "bash -c 'git config --get $K'; eval \"git config --get $K\"", 'a single-quoted copy beside eval, whose text is always parsed again');
+    RN(FC, "'git config --get $K' | Out-Null; powershell -Command \"git config --get $K\"", 'PowerShell, a single-quoted copy beside the double-quoted runner text', { tool: 'PowerShell' });
+    // Every string on a line with a runner is read as text that may run (echo "..." | bash, > f; bash f): the
+    // double-quoted echo text is the outer shell's expansion, so the line is refused, with no pass line.
+    RN(FC, "echo \"git config --get $K\"; bash -c 'git config --get $K'", 'a double-quoted echo beside a runner may be run with its expansion');
   }
 
   // notePass with a test name it does not know throws, which the hook turns into exit 2 (a block).
